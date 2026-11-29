@@ -8,6 +8,8 @@ Usage : python -m src.simulation
 import hashlib
 import logging
 import pathlib
+from concurrent.futures import ProcessPoolExecutor
+from itertools import repeat
 
 import duckdb
 import numpy as np
@@ -213,6 +215,9 @@ def contexte_usine(meteo_horaire: pd.DataFrame, jours: int = DUREE_JOURS) -> pd.
 # --- Machine : évolution pas à pas, chaque pas dépend du précédent -------------------------------------------------
 
 
+MODES_PANNE = ("TWF", "HDF", "OSF", "RNF")  # risques tirés à chaque pas en marche (PWF : au retour du courant)
+
+
 class Machine:
     def __init__(self, id_machine: str, gamme: str, contexte: pd.DataFrame):
         self.id_machine, self.gamme, self.timestamps = id_machine, gamme, contexte["timestamp"]
@@ -296,21 +301,21 @@ class Machine:
         effet_usure = 4.5 * ((self.usure_outil[idx] / 100.0) ** 2)
         effet_roulements = COEFF_VIBRATION_ROULEMENTS * ((self.usure_roulements[idx] / 100.0) ** 2)
         bruit = self.rng.normal(0, p["bruit_vibration"])
-        self.vibration[idx] = np.clip(vibration + effet_usure + effet_roulements + bruit, 0.05, 15.0)
+        self.vibration[idx] = min(max(vibration + effet_usure + effet_roulements + bruit, 0.05), 15.0)
 
-    def _calculer_risques_panne(self, idx: int) -> dict:
+    def _calculer_risques_panne(self, idx: int) -> tuple[float, float, float, float]:
         """Risques concurrents du pas (AI4I 2020), chacun avec son précurseur ; PWF est tiré à part, au retour du courant."""
         usure = self.usure_outil[idx]
         excedent = max(0.0, (usure - (self.seuil_use - BANDE_RAMPE_USURE)) / BANDE_RAMPE_USURE)
         twf = COEFF_RISQUE_USURE * (excedent**EXPOSANT_RAMPE_USURE) * self.params["multiplicateur_usure"]
         fenetre = min(idx, PAS_FENETRE_SURCHAUFFE)  # HDF : surchauffe soutenue sur ~4 h
         surchauffe = self.temperature_process[idx - fenetre : idx + 1] - self.ambiante[idx - fenetre : idx + 1]
-        hdf = COEFF_RISQUE_SURCHAUFFE * max(0.0, float(surchauffe.mean()) - SEUIL_SURCHAUFFE) ** 2
+        hdf = COEFF_RISQUE_SURCHAUFFE * max(0.0, float(surchauffe.sum() / len(surchauffe)) - SEUIL_SURCHAUFFE) ** 2
         terme_usure = (1.0 - POIDS_ROULEMENTS_OSF) * (usure / 100.0) ** 3 + POIDS_ROULEMENTS_OSF * (
             self.usure_roulements[idx] / 100.0
         ) ** 3
         osf = COEFF_RISQUE_SURCHARGE * (self.couple[idx] / 45.0) * terme_usure
-        return {"TWF": twf, "HDF": hdf, "OSF": osf, "RNF": RISQUE_ALEATOIRE}
+        return twf, hdf, osf, RISQUE_ALEATOIRE  # dans l'ordre de MODES_PANNE
 
     def _immobiliser(self, debut: int, duree_heures: float, etat: str) -> int:
         """Arrêt de réparation ou d'entretien : refroidissement accéléré ; renvoie le premier pas de reprise."""
@@ -368,10 +373,10 @@ class Machine:
 
             self._mettre_a_jour_physique(idx, redemarre_apres_coupure=self.coupures[idx - 1] == 1)
             risques = self._calculer_risques_panne(idx)
-            total = sum(risques.values())
+            total = sum(risques)
             if self.rng.random() < min(total, 1.0):
                 self.panne[idx] = 1
-                self.mode_panne[idx] = self.rng.choice(list(risques.keys()), p=np.array(list(risques.values())) / total)
+                self.mode_panne[idx] = MODES_PANNE[self.rng.choice(len(MODES_PANNE), p=np.array(risques) / total)]
                 fin_immobilisation = self._reparer(idx)
             elif self.rng.random() < self._probabilite_preventive(idx):
                 fin_immobilisation = self._entretenir(idx)
@@ -454,10 +459,22 @@ def table_machines() -> pd.DataFrame:
     return pd.DataFrame(lignes)
 
 
-def generer(chemin_db: pathlib.Path, jours: int = DUREE_JOURS) -> pd.DataFrame:
-    """Simule le parc et écrit la télémétrie dans la base DuckDB `chemin_db`."""
+def simuler_machine(id_machine: str, gamme: str, contexte: pd.DataFrame) -> pd.DataFrame:
+    return Machine(id_machine, gamme, contexte).simuler()
+
+
+def generer(chemin_db: pathlib.Path, jours: int = DUREE_JOURS, processus: int | None = None) -> pd.DataFrame:
+    """
+    Simule le parc et écrit la télémétrie et la table machines dans la base DuckDB `chemin_db`. Les machines sont
+    indépendantes (un générateur aléatoire chacune) : simulées en parallèle sur `processus` (None : tous les cœurs).
+    """
     contexte = contexte_usine(lire_meteo(), jours)
-    machines = [Machine(m, GAMMES_MACHINES[i % 3], contexte).simuler() for i, m in enumerate(IDS_MACHINES)]
+    gammes = [GAMMES_MACHINES[i % 3] for i in range(len(IDS_MACHINES))]
+    if processus == 1:
+        machines = list(map(simuler_machine, IDS_MACHINES, gammes, repeat(contexte)))
+    else:
+        with ProcessPoolExecutor(processus) as executeur:
+            machines = list(executeur.map(simuler_machine, IDS_MACHINES, gammes, repeat(contexte)))
     df = pd.concat(machines, ignore_index=True).merge(contexte, on="timestamp", how="left", validate="many_to_one")
     df = defaillances_capteurs(df)
     ecrire(df, table_machines(), chemin_db)
