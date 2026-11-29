@@ -16,7 +16,7 @@ const fr = (d) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: d, min
 export const nombre = (v, d = 0) => (v == null ? "—" : fr(d).format(v));
 export const pourcent = (v, d = 1) => (v == null ? "—" : `${fr(d).format(v * 100)} %`);
 export const millions = (v, d = 1) => `${fr(d).format(v / 1e6)} M`;
-export const montant = (v) => (Math.abs(v) >= 1e6 || v === 0 ? millions(v) : `${fr(0).format(v / 1e3)} k`); // FCFA lisibles
+export const montant = (v) => (v === 0 ? "0" : Math.abs(v) >= 1e6 ? millions(v) : `${fr(0).format(v / 1e3)} k`); // FCFA lisibles
 // « Sam. 3 » et « 08:00 » : jour court et heure d'un créneau
 export const jourCourt = (iso) => {
   const j = new Date(iso).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" });
