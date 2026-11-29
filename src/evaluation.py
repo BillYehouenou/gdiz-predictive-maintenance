@@ -40,29 +40,43 @@ def metriques_evenementielles(df: pd.DataFrame, probas: np.ndarray, threshold: f
     d'alerte chevauche [panne - horizon, panne] ; tous ces épisodes lui reviennent et le préavis court depuis le début
     du premier, borné à l'horizon. Les épisodes associés à aucune panne sont des fausses alertes.
     """
+    return _compter(_decouper_machines(df, probas, modes_panne), probas, threshold, pas_horizon, pas_max_episode)
+
+
+def _decouper_machines(df: pd.DataFrame, probas: np.ndarray, modes_panne: tuple) -> tuple[list, float, np.ndarray | None]:
+    """Ne dépend pas du seuil : lignes de chaque machine dans l'ordre du temps, ses pannes prévisibles, machine-jours."""
     if len(df) != len(probas):
         raise ValueError(f"df et probas doivent avoir la même longueur ({len(df)} vs {len(probas)}).")
     df = df.reset_index(drop=True)
-    alertes = np.asarray(probas) >= threshold
-    if "etat" in df:
-        alertes &= (df["etat"] == "marche").to_numpy()
-    nb_pannes = nb_episodes = nb_fausses = 0
-    preavis: list[float] = []
-    attrapees: list[int] = []  # lignes des pannes attrapées, pour le bilan économique
-    machine_jours = 0.0
+    machines, machine_jours = [], 0.0
     for _, g in df.groupby("id_machine", sort=False):
         g = g.sort_values("timestamp")
         machine_jours += (g["timestamp"].iloc[-1] - g["timestamp"].iloc[0]) / pd.Timedelta("1D")
-        episodes = _episodes_alerte(alertes[g.index.to_numpy()], pas_max_episode)
+        pannes = np.flatnonzero(((g["panne"] == 1) & g["mode_panne"].isin(modes_panne)).to_numpy()).tolist()
+        machines.append((g.index.to_numpy(), pannes))
+    en_marche = (df["etat"] == "marche").to_numpy() if "etat" in df else None
+    return machines, machine_jours, en_marche
+
+
+def _compter(decoupage: tuple, probas: np.ndarray, seuil: float, pas_horizon: int, pas_max_episode: int | None) -> dict:
+    machines, machine_jours, en_marche = decoupage
+    alertes = np.asarray(probas) >= seuil
+    if en_marche is not None:
+        alertes &= en_marche
+    nb_pannes = nb_episodes = nb_fausses = 0
+    preavis: list[float] = []
+    attrapees: list[int] = []  # lignes des pannes attrapées, pour le bilan économique
+    for lignes, pannes in machines:
+        episodes = _episodes_alerte(alertes[lignes], pas_max_episode)
         associes = set()
-        for f in np.flatnonzero(((g["panne"] == 1) & g["mode_panne"].isin(modes_panne)).to_numpy()).tolist():
+        for f in pannes:
             nb_pannes += 1
             candidats = [i for i, (debut, fin) in enumerate(episodes) if debut <= f and fin >= f - pas_horizon]
             if candidats:
                 associes.update(candidats)
                 premier = min(episodes[i][0] for i in candidats)
                 preavis.append(min(f - premier, pas_horizon) * PAS / pd.Timedelta("1h"))
-                attrapees.append(int(g.index[f]))
+                attrapees.append(int(lignes[f]))
         nb_episodes += len(episodes)
         nb_fausses += len(episodes) - len(associes)
     nb_attrapees = len(attrapees)
@@ -110,8 +124,8 @@ def trouver_seuil_pour_budget_fa(df: pd.DataFrame, probas: np.ndarray, threshold
                                  budget_par_machine_jour: float, modes_panne: tuple = MODES_PANNE_PREDICTIBLES,
                                  pas_max_episode: int | None = PAS_MAX_EPISODE_DEFAUT) -> tuple[float, dict]:  # fmt: skip
     """Seuil qui maximise le recall sous le budget de fausses alertes ; à défaut, celui qui en fait le moins."""
-    resultats = [(float(t), metriques_evenementielles(df, probas, float(t), pas_horizon, modes_panne, pas_max_episode))
-                 for t in thresholds]  # fmt: skip
+    decoupage = _decouper_machines(df, probas, modes_panne)  # une fois pour toute la grille
+    resultats = [(float(t), _compter(decoupage, probas, float(t), pas_horizon, pas_max_episode)) for t in thresholds]
     dans_budget = [tm for tm in resultats if tm[1]["taux_fausses_alertes_par_machine_jour"] <= budget_par_machine_jour]
     if dans_budget:
         return max(dans_budget, key=lambda tm: tm[1]["recall_evenementiel"])
