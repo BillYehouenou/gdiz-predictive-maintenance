@@ -1,4 +1,4 @@
-UV_RUN := PYTHONHASHSEED=0 PYTHONPATH=$(CURDIR) uv run
+UV_RUN := PYTHONPATH=$(CURDIR) uv run
 
 .PHONY: help demo install generate-data train score pipeline check-drift mlflow-ui lint format test serve docker-up docker-down
 .DEFAULT_GOAL := help

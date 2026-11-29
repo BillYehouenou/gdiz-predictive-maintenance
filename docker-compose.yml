@@ -7,7 +7,6 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - PYTHONHASHSEED=0
       - GIT_PYTHON_REFRESH=quiet  # pas de git dans l'image : MLflow n'a pas à le signaler
     volumes:
       - donnees:/app/data
