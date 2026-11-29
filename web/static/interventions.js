@@ -2,7 +2,7 @@ import { CAUSES, RESULTATS, dateLongue, envoyer, erreur, esc, heure, lire, nombr
 
 const $ = (id) => document.getElementById(id);
 const FILTRES = { tous: "Tous", planifie: "Planifiés", cloture: "Clôturés" };
-let ordres = [], filtre = "tous", choisi = Number(new URLSearchParams(window.location.search).get("ot")) || null;
+let ordres = [], filtre = "tous", technicien = "", choisi = Number(new URLSearchParams(window.location.search).get("ot")) || null;
 
 const quand = (iso) => `${dateLongue(iso)} · ${heure(iso)}`;
 const pastille = (o) => (o.statut === "planifie" ? '<span class="pastille bleue">Planifié</span>'
@@ -10,7 +10,7 @@ const pastille = (o) => (o.statut === "planifie" ? '<span class="pastille bleue"
 
 function afficherListe() {
   const texte = $("recherche").value.trim().toLowerCase();
-  const visibles = ordres.filter((o) => (filtre === "tous" || o.statut === filtre)
+  const visibles = ordres.filter((o) => (filtre === "tous" || o.statut === filtre) && (!technicien || o.technicien === technicien)
     && (!texte || `ot-${o.id} m${o.numero} ${o.nom} ${o.cause_predite ?? ""}`.toLowerCase().includes(texte)));
   $("nb-ordres").textContent = nombre(ordres.length);
   $("filtres").innerHTML = Object.entries(FILTRES).map(([cle, libelle]) => {
@@ -20,7 +20,7 @@ function afficherListe() {
   $("ordres").innerHTML = visibles.length
     ? visibles.map((o) => `<li><button type="button" data-ot="${o.id}" aria-current="${o.id === choisi}">
         <span class="tuile">M${esc(o.numero)}</span>
-        <span class="ot-texte"><b>OT-${o.id} · ${esc(o.cause_predite ?? "Contrôle")}</b><span class="discret">${esc(quand(o.creneau))}</span></span>
+        <span class="ot-texte"><b>OT-${o.id} · ${esc(o.cause_predite ?? "Contrôle")}</b><span class="discret">${esc(quand(o.creneau))} · ${esc(o.technicien_nom)}</span></span>
         ${pastille(o)}</button></li>`).join("")
     : `<li class="vide">${ordres.length ? "Aucun ordre pour ce filtre." : 'Aucun ordre de travail. Planifiez-en un depuis la <a href="/machines">fiche d\'une machine</a>.'}</li>`;
 }
@@ -30,7 +30,7 @@ function etapes(o) {
   const faite = o.statut === "cloture";
   return `<ol class="etapes">
     <li class="faite"><b>Alerte</b><span>${esc(quand(o.cree_le))}</span></li>
-    <li class="faite"><b>Planifiée</b><span>${esc(quand(o.creneau))}</span></li>
+    <li class="faite"><b>Planifiée</b><span>${esc(quand(o.creneau))} · ${esc(o.technicien_nom)}</span></li>
     <li class="${faite ? "faite" : "en-cours"}"><b>Clôture</b><span>${faite ? esc(RESULTATS[o.resultat].libelle) : "Compte rendu à saisir"}</span></li>
   </ol>`;
 }
@@ -58,7 +58,7 @@ function resume(o) {
     <div><dt>Résultat</dt><dd>${esc(RESULTATS[o.resultat].libelle)} · ${esc(RESULTATS[o.resultat].detail)}</dd></div>
     <div><dt>Cause réelle</dt><dd>${esc(CAUSES[o.cause_reelle]?.libelle ?? "Non déterminée")}</dd></div>
     <div><dt>Durée d'intervention</dt><dd>${nombre(o.duree_h, 1)} h</dd></div>
-    ${o.gain_estime ? `<div><dt>Valeur estimée</dt><dd>${nombre(o.gain_estime)} FCFA</dd></div>` : ""}
+    ${o.production_preservee ? `<div><dt>Production préservée</dt><dd>${nombre(o.production_preservee)} FCFA</dd></div>` : ""}
     <div><dt>Commentaire</dt><dd>${esc(o.commentaire || "—")}</dd></div>
   </dl>`;
 }
@@ -102,11 +102,15 @@ $("ordres").addEventListener("click", (e) => {
   afficherDetail();
 });
 $("recherche").addEventListener("input", afficherListe);
+$("technicien").addEventListener("change", (e) => { technicien = e.target.value; afficherListe(); });
 
 async function charger() {
   $("ordres").innerHTML = squelette(200);
   try {
     ordres = await lire("/interventions");
+    const noms = Object.fromEntries(ordres.map((o) => [o.technicien, o.technicien_nom]));
+    $("technicien").innerHTML = '<option value="">Tous les techniciens</option>'
+      + Object.entries(noms).sort((a, b) => a[1].localeCompare(b[1])).map(([id, nom]) => `<option value="${esc(id)}">${esc(nom)}</option>`).join("");
     choisi ??= (ordres.find((o) => o.statut === "planifie") ?? ordres[0])?.id ?? null;
     afficherListe();
     afficherDetail();

@@ -139,15 +139,26 @@ class FicheMachine(EtatMachine):
     pannes_30j: int
 
 
+class TechnicienCreneau(BaseModel):
+    id_technicien: str
+    nom: str
+    specialite: Literal["Mécanique", "Électrique", "Polyvalent"]
+    equipe: str
+    disponible: bool = Field(description="Pas d'autre ordre planifié sur ce créneau")
+    conseille: bool = Field(description="Premier disponible de la spécialité qu'appelle la cause probable")
+
+
 class Creneau(BaseModel):
     debut: datetime
     fin: datetime
     conseille: bool = Field(description="Le plus proche : conseillé")
+    techniciens: list[TechnicienCreneau] = Field(description="Équipe en poste au début du créneau")
 
 
 class NouvelOrdre(BaseModel):
     id_machine: str = Field(examples=["GDIZ_TEX_M_20"])
     creneau: datetime = Field(description="Début d'un des créneaux proposés par /machines/{id}/creneaux")
+    technicien: str = Field(examples=["TECH-01"], description="Un technicien disponible de ce créneau")
 
 
 class Cloture(BaseModel):
@@ -167,9 +178,13 @@ class OrdreTravail(BaseModel):
     cree_le: datetime = Field(description="Date des données à la création")
     creneau: datetime
     cause_predite: str | None = Field(description="Famille dominante de l'alerte, si la machine était en alerte")
+    technicien: str
+    technicien_nom: str
     statut: Literal["planifie", "cloture"]
     resultat: Resultat | None
     cause_reelle: Cause | None
     duree_h: float | None
     commentaire: str | None
-    gain_estime: float | None = Field(description="Panne évitée : coût subi moins celui de l'intervention (FCFA)")
+    production_preservee: float | None = Field(
+        description="Panne évitée : capacité × marge × arrêt moyen des pannes de ce type de machine (FCFA)"
+    )

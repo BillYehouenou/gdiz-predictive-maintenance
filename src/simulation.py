@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 # --- Configuration -------------------------------------------------------------------------------------------------
 
-TABLE_TELEMETRIE, TABLE_MACHINES = "telemetrie", "machines"
+TABLE_TELEMETRIE, TABLE_MACHINES, TABLE_TECHNICIENS = "telemetrie", "machines", "techniciens"
 GRAINE = 42
 DATE_DEBUT = pd.Timestamp("2024-01-01")  # début de la météo versionnée
 DUREE_JOURS = 730  # 2 cycles Harmattan
@@ -38,6 +38,15 @@ CHAINE = {
     ),
     "Finition": ("Rameuse", [8, 15, 26, 30, 33, 41, 46, 50]),
 }
+# Équipe de maintenance (noms fictifs) : spécialité et équipe de travail (matin 6-14 h, après-midi 14-22 h, nuit)
+TECHNICIENS = [
+    {"id_technicien": "TECH-01", "nom": "K. Ahouansou", "specialite": "Mécanique", "equipe": "matin"},
+    {"id_technicien": "TECH-02", "nom": "A. Dossou", "specialite": "Mécanique", "equipe": "après-midi"},
+    {"id_technicien": "TECH-03", "nom": "S. Hounkpatin", "specialite": "Électrique", "equipe": "matin"},
+    {"id_technicien": "TECH-04", "nom": "R. Zinsou", "specialite": "Mécanique", "equipe": "nuit"},
+    {"id_technicien": "TECH-05", "nom": "M. Agossou", "specialite": "Électrique", "equipe": "après-midi"},
+    {"id_technicien": "TECH-06", "nom": "F. Kpadonou", "specialite": "Polyvalent", "equipe": "nuit"},
+]
 # Économie de chaque gamme (FCFA) : production par heure, marge par mètre, pièces par panne, tissu rebuté au crash
 GAMMES = {
     "L": {"capacite_m_h": 15, "marge_m": 400, "cout_pieces": 25_000, "rebut_m": 5},
@@ -488,7 +497,7 @@ def simuler_machine(id_machine: str, gamme: str, contexte: pd.DataFrame) -> pd.D
 
 def generer(chemin_db: pathlib.Path, jours: int = DUREE_JOURS, processus: int | None = None) -> pd.DataFrame:
     """
-    Simule le parc et écrit la télémétrie et la table machines dans la base DuckDB `chemin_db`. Les machines sont
+    Simule le parc et écrit télémétrie, machines et techniciens dans la base DuckDB `chemin_db`. Les machines sont
     indépendantes (un générateur aléatoire chacune) : simulées en parallèle sur `processus` (None : tous les cœurs).
     """
     contexte = contexte_usine(lire_meteo(), jours)
@@ -500,17 +509,19 @@ def generer(chemin_db: pathlib.Path, jours: int = DUREE_JOURS, processus: int | 
             machines = list(executeur.map(simuler_machine, IDS_MACHINES, gammes, repeat(contexte)))
     df = pd.concat(machines, ignore_index=True).merge(contexte, on="timestamp", how="left", validate="many_to_one")
     df = defaillances_capteurs(df)
-    ecrire(df, table_machines(), chemin_db)
+    ecrire(df, table_machines(), pd.DataFrame(TECHNICIENS), chemin_db)
     logger.info(f"Dataset généré : {len(IDS_MACHINES)} machines, {jours} jours, {int(df['panne'].sum())} pannes.")
     return df
 
 
-def ecrire(df: pd.DataFrame, machines: pd.DataFrame, chemin_db: pathlib.Path):
+def ecrire(df: pd.DataFrame, machines: pd.DataFrame, techniciens: pd.DataFrame, chemin_db: pathlib.Path):
     chemin_db.parent.mkdir(parents=True, exist_ok=True)
     with duckdb.connect(str(chemin_db)) as conn:
         conn.register("df_telemetrie", df)
         conn.register("df_machines", machines)
+        conn.register("df_techniciens", techniciens)
         conn.execute(f"CREATE OR REPLACE TABLE {TABLE_MACHINES} AS SELECT * FROM df_machines")
+        conn.execute(f"CREATE OR REPLACE TABLE {TABLE_TECHNICIENS} AS SELECT * FROM df_techniciens")
         conn.execute(f"CREATE OR REPLACE TABLE {TABLE_TELEMETRIE} AS SELECT * FROM df_telemetrie")
         conn.execute(f"CREATE INDEX idx_machine_time ON {TABLE_TELEMETRIE}(id_machine, timestamp)")
 

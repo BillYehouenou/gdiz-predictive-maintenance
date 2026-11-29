@@ -157,7 +157,8 @@ machine pour une réparation de durée réaliste et remplace le composant en cau
 probables sur une machine usée, remettent aussi les compteurs à zéro. Sur deux ans, l'atelier connaît 713 pannes.
 Les 50 machines étant indépendantes, chacune avec sa propre graine, elles sont simulées en parallèle : la génération
 prend quelques secondes. La même base reçoit une table \var{machines} (étape de la chaîne, gamme, capacité et coûts),
-seule description de l'usine que lit l'application.
+ainsi qu'une table \var{techniciens} (six techniciens, leur spécialité et leur équipe) : c'est toute la
+description de l'usine que lit l'application.
 
 Enfin, le modèle ne voit que ce qu'une usine verrait réellement. L'état caché n'est jamais exporté : seuls les
 capteurs, les conditions de l'atelier et les compteurs de maintenance (GMAO), avec la durée de chaque réparation, le
@@ -347,9 +348,12 @@ Servi par la même application FastAPI, en HTML, CSS et JavaScript sans framewor
 \end{itemize}
 
 Les ordres de travail vivent dans une base DuckDB à part, la seule où l'API écrit. Ils sont créés depuis la fiche
-machine sur un arrêt du week-end, sans gestion de stock ni de techniciens. À la clôture, le technicien indique ce qu'il
+machine sur un arrêt du week-end et confiés à un technicien de l'équipe en poste, libre sur ce créneau ; la
+spécialité conseillée suit la cause probable (électrique pour la surchauffe et l'environnement, mécanique sinon). Le
+stock de pièces n'est pas géré. À la clôture, le technicien indique ce qu'il
 a trouvé (défaut confirmé, dégradation, rien d'anormal) et la cause réelle : c'est l'étiquette de l'alerte, enregistrée
-pour un prochain réentraînement mais pas encore utilisée par le modèle.
+pour un prochain réentraînement mais pas encore utilisée par le modèle. Une panne évitée vaut la production
+préservée : capacité $\times$ marge $\times$ arrêt moyen des pannes de ce type de machine sur l'historique.
 
 La criticité vient de la chaîne de production : une cardeuse (4 machines sur l'étape) pèse plus qu'un métier à tisser
 (24 machines). Le coût d'une panne compte les pièces, la production perdue et le technicien pendant la durée réelle

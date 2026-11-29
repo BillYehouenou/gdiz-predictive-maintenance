@@ -25,12 +25,16 @@ def test_creneaux_sur_les_arrets_du_week_end():
 
 
 def test_creer_puis_cloturer(conn):
-    ordre = interventions.creer(conn, "GDIZ_TEX_M_20", pd.Timestamp("2026-01-03 08:00"), MAINTENANT, "Surchauffe")
-    assert (ordre["statut"], ordre["cause_predite"]) == ("planifie", "Surchauffe")
+    samedi = pd.Timestamp("2026-01-03 08:00")
+    ordre = interventions.creer(conn, "GDIZ_TEX_M_20", samedi, "TECH-03", MAINTENANT, "Surchauffe")
+    assert (ordre["statut"], ordre["cause_predite"], ordre["technicien"]) == ("planifie", "Surchauffe", "TECH-03")
+    assert interventions.occupes(conn, samedi) == {"TECH-03"}
     with pytest.raises(interventions.ErreurIntervention):  # même créneau, même machine : déjà pris
-        interventions.creer(conn, "GDIZ_TEX_M_20", pd.Timestamp("2026-01-03 08:00"), MAINTENANT, None)
+        interventions.creer(conn, "GDIZ_TEX_M_20", samedi, "TECH-01", MAINTENANT, None)
+    with pytest.raises(interventions.ErreurIntervention):  # technicien déjà occupé à cette heure
+        interventions.creer(conn, "GDIZ_TEX_M_07", samedi, "TECH-03", MAINTENANT, None)
     with pytest.raises(interventions.ErreurIntervention):  # hors des créneaux proposés
-        interventions.creer(conn, "GDIZ_TEX_M_20", pd.Timestamp("2026-01-02 14:00"), MAINTENANT, None)
+        interventions.creer(conn, "GDIZ_TEX_M_20", pd.Timestamp("2026-01-02 14:00"), "TECH-01", MAINTENANT, None)
 
     close = interventions.cloturer(conn, ordre["id"], "defaut_confirme", "HDF", 1.5, "Filtres colmatés")
     assert (close["statut"], close["resultat"], close["cause_reelle"]) == ("cloture", "defaut_confirme", "HDF")

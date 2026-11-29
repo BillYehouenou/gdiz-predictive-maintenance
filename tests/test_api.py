@@ -117,6 +117,7 @@ def test_fichiers_statiques(client):
         "interventions.js",
         "logo.png",
         "fonts/inter-latin.woff2",
+        "machines/cardeuse.jpg",
     ]:
         r = client.get(f"/static/{fichier}")
         assert r.status_code == 200
@@ -124,29 +125,27 @@ def test_fichiers_statiques(client):
 
 
 def test_circuit_des_interventions(client, monkeypatch, tmp_path):
-    """Créneau proposé --> ordre planifié --> clôture : le résultat est gardé comme étiquette et valorisé."""
+    """Créneau et technicien proposés --> ordre planifié --> clôture : le résultat est gardé et valorisé."""
     from src import interventions
 
     monkeypatch.setattr(interventions, "CHEMIN_INTERVENTIONS", tmp_path / "interventions.duckdb")
     creneau = client.get("/api/v1/machines/GDIZ_TEX_M_20/creneaux").json()[0]
-    assert creneau["conseille"]
-    ordre = client.post("/api/v1/interventions", json={"id_machine": "GDIZ_TEX_M_20", "creneau": creneau["debut"]})
+    assert creneau["conseille"] and creneau["techniciens"]
+    conseille = next(t["id_technicien"] for t in creneau["techniciens"] if t["conseille"])
+    demande = {"id_machine": "GDIZ_TEX_M_20", "creneau": creneau["debut"], "technicien": conseille}
+    ordre = client.post("/api/v1/interventions", json=demande)
     assert ordre.status_code == 201
-    assert (
-        client.post(
-            "/api/v1/interventions", json={"id_machine": "GDIZ_TEX_M_20", "creneau": creneau["debut"]}
-        ).status_code
-        == 409
-    )
-    cloture = {
-        "resultat": "defaut_confirme",
-        "cause_reelle": "OSF",
-        "duree_h": 1.5,
-        "commentaire": "Roulement remplacé",
-    }
+    assert ordre.json()["technicien_nom"]
+    assert client.post("/api/v1/interventions", json=demande).status_code == 409  # créneau déjà pris
+    hors_equipe = demande | {"id_machine": "GDIZ_TEX_M_07", "technicien": "TECH-04"}  # équipe de nuit
+    assert client.post("/api/v1/interventions", json=hors_equipe).status_code == 409
+    apres = client.get("/api/v1/machines/GDIZ_TEX_M_07/creneaux").json()[0]
+    assert not next(t for t in apres["techniciens"] if t["id_technicien"] == conseille)["disponible"]
+
+    cloture = {"resultat": "defaut_confirme", "cause_reelle": "OSF", "duree_h": 1.5, "commentaire": "Roulement"}
     fin = client.post(f"/api/v1/interventions/{ordre.json()['id']}/cloture", json=cloture).json()
     assert (fin["statut"], fin["numero"], fin["nom"]) == ("cloture", "20", "Cardeuse")
-    assert fin["gain_estime"] > 0
+    assert fin["production_preservee"] > 0
     assert client.get("/api/v1/interventions", params={"statut": "planifie"}).json() == []
     assert client.post("/api/v1/interventions/999/cloture", json=cloture).status_code == 404
     assert client.get("/interventions").status_code == 200

@@ -75,13 +75,13 @@ function afficherIndicateurs(t) {
   );
   // Pannes évitées : ordres clôturés « défaut confirmé », valorisés comme une panne de durée typique remplacée par l'intervention
   const evitees = ordres.filter((o) => o.resultat === "defaut_confirme");
-  const gain = evitees.reduce((s, o) => s + o.gain_estime, 0);
+  const gain = evitees.reduce((s, o) => s + o.production_preservee, 0);
   cartes.push(carteKpi("evitees", "Pannes évitées", nombre(evitees.length), `≈ ${montant(gain)} FCFA`,
     '<p class="delta">à la clôture des ordres de travail</p>',
     explication({ titre: "Pannes évitées grâce aux alertes", formule: ["Ordres clôturés", "« Défaut confirmé »"],
       lignes: [["Ordres de travail clôturés", nombre(ordres.filter((o) => o.statut === "cloture").length)], ["Défaut confirmé par le technicien", nombre(evitees.length)]],
-      total: ["Valeur estimée", `${montant(gain)} FCFA`],
-      note: "Chaque panne évitée vaut une panne de 3 h (médiane) moins l'intervention planifiée de 2 h. Le compte rendu sert d'étiquette au modèle." })));
+      total: ["Production préservée", `${montant(gain)} FCFA`],
+      note: "Chaque panne évitée vaut la production de la machine pendant l'arrêt moyen d'une panne de ce type (gamme L, M ou H) : capacité × marge × durée moyenne de réparation. Le compte rendu sert d'étiquette au modèle." })));
   $("kpis").innerHTML = cartes.join("");
 }
 

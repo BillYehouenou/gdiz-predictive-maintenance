@@ -93,3 +93,22 @@ def test_libelle_date():
 def test_numero_machine():
     assert metier.numero_machine("GDIZ_TEX_M_20") == "20"
     assert metier.numero_machine("inconnue") is None
+
+
+def test_techniciens_du_creneau(conn):
+    techniciens = metier.lire_techniciens(conn)
+    assert len(techniciens) == 6
+    samedi_8h = pd.Timestamp("2026-01-03 08:00")
+    equipe = metier.techniciens_du_creneau(techniciens, samedi_8h, "Surchauffe", set())
+    assert {t["equipe"] for t in equipe} == {"matin"}
+    assert [t["specialite"] for t in equipe if t["conseille"]] == ["Électrique"]
+    occupe = metier.techniciens_du_creneau(techniciens, samedi_8h, "Surchauffe", {"TECH-03"})
+    assert [t["id_technicien"] for t in occupe if t["conseille"]] == ["TECH-01"]  # le mécanicien, faute de mieux
+
+
+def test_valeur_panne_evitee_sur_l_arret_moyen_du_type(conn):
+    arret = metier.arret_moyen_par_type(conn)
+    assert set(arret) == {"L", "M", "H"} and all(h > 0 for h in arret.values())
+    machine = lire_machines(conn)["GDIZ_TEX_M_20"]
+    attendu = machine["capacite_m_h"] * machine["marge_m"] * arret[machine["type_machine"]]
+    assert metier.valeur_panne_evitee(machine, arret[machine["type_machine"]]) == pytest.approx(attendu)

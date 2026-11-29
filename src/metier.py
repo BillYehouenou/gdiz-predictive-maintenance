@@ -12,16 +12,16 @@ from typing import Literal, get_args
 import duckdb
 import pandas as pd
 
-from src.config import CHEMIN_DB, PAS, TABLE, TABLE_MACHINES, TABLE_PREDICTIONS
+from src.config import CHEMIN_DB, PAS, TABLE, TABLE_MACHINES, TABLE_PREDICTIONS, TABLE_TECHNICIENS
 from src.donnees import DATE_TEST
 
 PREFIXE_MACHINE = "GDIZ_TEX_M_"
 TAUX_TECHNICIEN, COUT_MATIERE = 3_250, 800  # FCFA par heure, par mètre de tissu
 # Valeur du modèle : une panne annoncée devient un arrêt planifié court, sans rebut ; une alerte coûte une inspection
 DUREE_INTERVENTION_PLANIFIEE_H, COUT_INSPECTION = 2.0, TAUX_TECHNICIEN  # une heure de technicien, machine en marche
-DUREE_REPARATION_TYPIQUE_H = (
-    3.0  # médiane des réparations simulées : valeur d'une panne évitée, dont on ignore la durée
-)
+# Spécialité conseillée selon la famille de la cause probable ; un polyvalent convient à toutes
+SPECIALITE_PAR_FAMILLE = {"Surchauffe": "Électrique", "Environnement / réseau": "Électrique"}
+EQUIPES = {"matin": range(6, 14), "après-midi": range(14, 22), "nuit": [*range(22, 24), *range(0, 6)]}
 
 CodePeriode = Literal["30j", "t4", "s2", "annee", "tout"]
 PERIODES = get_args(CodePeriode)
@@ -55,6 +55,41 @@ def lire_machines(conn: duckdb.DuckDBPyConnection) -> dict[str, dict]:
 
 def cout_heure_arret(machine: dict) -> float:
     return machine["capacite_m_h"] * machine["marge_m"] + TAUX_TECHNICIEN
+
+
+def lire_techniciens(conn: duckdb.DuckDBPyConnection) -> dict[str, dict]:
+    return conn.execute(f"SELECT * FROM {TABLE_TECHNICIENS}").fetchdf().set_index("id_technicien").to_dict("index")
+
+
+def techniciens_du_creneau(
+    techniciens: dict[str, dict], debut: pd.Timestamp, famille: str | None, occupes: set
+) -> list:
+    """
+    Techniciens de l'équipe en poste au début du créneau, disponibles s'ils n'ont pas déjà un ordre à cette heure ;
+    le conseillé est le premier disponible de la spécialité qu'appelle la cause (un polyvalent à défaut).
+    """
+    specialite = SPECIALITE_PAR_FAMILLE.get(famille or "", "Mécanique")
+    equipe = [
+        {"id_technicien": i, **t, "disponible": i not in occupes, "conseille": False}
+        for i, t in techniciens.items()
+        if debut.hour in EQUIPES[t["equipe"]]
+    ]
+    rang = {specialite: 0, "Polyvalent": 1}
+    candidats = sorted((t for t in equipe if t["disponible"]), key=lambda t: rang.get(t["specialite"], 2))
+    if candidats:
+        candidats[0]["conseille"] = True
+    return equipe
+
+
+def arret_moyen_par_type(conn: duckdb.DuckDBPyConnection) -> dict[str, float]:
+    """Durée moyenne de réparation (h) des pannes de chaque type de machine, sur tout l'historique."""
+    sql = f"SELECT type_machine, AVG(duree_reparation_h) FROM {TABLE} WHERE panne = 1 GROUP BY 1"
+    return dict(conn.execute(sql).fetchall())
+
+
+def valeur_panne_evitee(machine: dict, arret_moyen_h: float) -> float:
+    """Production préservée par une panne évitée : capacité × marge × arrêt moyen d'une panne de ce type de machine."""
+    return machine["capacite_m_h"] * machine["marge_m"] * arret_moyen_h
 
 
 def duree_facturee_h(duree_reparation_h: float) -> float:

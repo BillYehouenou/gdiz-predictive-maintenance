@@ -69,4 +69,5 @@ GMAO, protocole de validation, modèles comparés et API.
 
 ## Licence
 
-Code sous licence [MIT](LICENSE). Météo : Open-Meteo, CC BY 4.0. Police Inter : SIL Open Font License 1.1.
+Code sous licence [MIT](LICENSE). Météo : Open-Meteo, CC BY 4.0. Police Inter : SIL Open Font License 1.1. Photos
+d'illustration des machines : Unsplash ([crédits](web/static/machines/CREDITS.md)).

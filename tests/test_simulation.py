@@ -157,3 +157,4 @@ def test_simulation_hors_ligne(monkeypatch, tmp_path):
     assert len(df) == 50 * 7 * 48
     with duckdb.connect(str(chemin), read_only=True) as conn:
         assert conn.execute("SELECT COUNT(*) FROM machines").fetchone() == (50,)
+        assert conn.execute("SELECT COUNT(*) FROM techniciens").fetchone() == (6,)

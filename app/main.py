@@ -191,29 +191,46 @@ def recharger():
 
 
 def _ordres(conn: duckdb.DuckDBPyConnection, ordres: list[dict]) -> list[dict]:
-    """Ordres de travail avec la machine et, pour une panne évitée, sa valeur estimée."""
-    machines = metier.lire_machines(conn)
-    return [
-        {
-            **o,
-            "numero": metier.numero_machine(o["id_machine"]),
-            "nom": machines[o["id_machine"]]["nom_machine"],
-            "gain_estime": metier.gain_panne_evitee(machines[o["id_machine"]], metier.DUREE_REPARATION_TYPIQUE_H)
-            if o["resultat"] == "defaut_confirme"
-            else None,
-        }
-        for o in ordres
-    ]
+    """Ordres de travail avec la machine, le technicien et, pour une panne évitée, la production préservée."""
+    machines, techniciens, arret_moyen = metier.lire_machines(conn), metier.lire_techniciens(conn), None
+    resultats = []
+    for o in ordres:
+        machine, valeur = machines[o["id_machine"]], None
+        if o["resultat"] == "defaut_confirme":
+            arret_moyen = arret_moyen or metier.arret_moyen_par_type(conn)
+            valeur = metier.valeur_panne_evitee(machine, arret_moyen[machine["type_machine"]])
+        resultats.append(
+            {
+                **o,
+                "numero": metier.numero_machine(o["id_machine"]),
+                "nom": machine["nom_machine"],
+                "technicien_nom": techniciens[o["technicien"]]["nom"],
+                "production_preservee": valeur,
+            }
+        )
+    return resultats
+
+
+def _creneaux(conn: duckdb.DuckDBPyConnection, id_machine: str) -> list[dict]:
+    """Arrêts du week-end proposés, chacun avec l'équipe en poste, sa disponibilité et le technicien conseillé."""
+    etat = next(iter(metier.etat_parc(conn, _predicteur().seuil, id_machine)), None)
+    if etat is None:
+        raise HTTPException(status_code=404, detail=f"Machine inconnue : {id_machine}")
+    techniciens = metier.lire_techniciens(conn)
+    with interventions.connexion() as base:
+        pris = [o["creneau"] for o in interventions.lister(base, "planifie", id_machine)]
+        proposes = interventions.creneaux(metier.fin_donnees(conn), pris)
+        for c in proposes:
+            c["techniciens"] = metier.techniciens_du_creneau(
+                techniciens, c["debut"], etat["cause"], interventions.occupes(base, c["debut"])
+            )
+    return proposes
 
 
 @router.get("/machines/{id_machine}/creneaux", response_model=list[Creneau])
 def creneaux(id_machine: str):
-    """Les prochains arrêts du week-end après la date des données, hors créneaux déjà pris par cette machine."""
-    if metier.numero_machine(id_machine) is None:
-        raise HTTPException(status_code=404, detail=f"Machine inconnue : {id_machine}")
-    with interventions.connexion() as conn:
-        pris = [o["creneau"] for o in interventions.lister(conn, "planifie", id_machine)]
-    return interventions.creneaux(_lire(metier.fin_donnees), pris)
+    """Les prochains arrêts du week-end après la date des données, avec les techniciens en poste."""
+    return _lire(_creneaux, id_machine)
 
 
 @router.get("/interventions", response_model=list[OrdreTravail])
@@ -226,14 +243,23 @@ def lister_interventions(statut: str | None = None, id_machine: str | None = Non
 
 @router.post("/interventions", response_model=OrdreTravail, status_code=201)
 def creer_intervention(demande: NouvelOrdre):
-    """Planifie une intervention sur un créneau proposé ; la cause de l'alerte en cours est gardée avec l'ordre."""
+    """
+    Planifie une intervention sur un créneau proposé, avec un technicien de l'équipe en poste ; la cause de l'alerte en
+    cours est gardée avec l'ordre.
+    """
     etat = next(iter(_lire(metier.etat_parc, _predicteur().seuil, demande.id_machine)), None)
     if etat is None:
         raise HTTPException(status_code=404, detail=f"Machine inconnue : {demande.id_machine}")
+    creneau = pd.Timestamp(demande.creneau)
+    equipe = {
+        t["id_technicien"] for t in metier.techniciens_du_creneau(_lire(metier.lire_techniciens), creneau, None, set())
+    }
+    if demande.technicien not in equipe:
+        raise HTTPException(status_code=409, detail=f"Technicien hors de l'équipe en poste : {demande.technicien}")
     try:
         with interventions.connexion() as conn:
             ordre = interventions.creer(
-                conn, demande.id_machine, pd.Timestamp(demande.creneau), _lire(metier.fin_donnees), etat["cause"]
+                conn, demande.id_machine, creneau, demande.technicien, _lire(metier.fin_donnees), etat["cause"]
             )
     except interventions.ErreurIntervention as e:
         raise HTTPException(status_code=409, detail=str(e))

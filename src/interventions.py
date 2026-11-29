@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS ordres_travail (
     cree_le TIMESTAMP NOT NULL,
     creneau TIMESTAMP NOT NULL,
     cause_predite VARCHAR,
+    technicien VARCHAR NOT NULL,
     statut VARCHAR NOT NULL DEFAULT 'planifie',
     resultat VARCHAR,
     cause_reelle VARCHAR,
@@ -78,14 +79,28 @@ def lire(conn: duckdb.DuckDBPyConnection, id_ordre: int) -> dict:
     return ordres.astype(object).where(ordres.notna(), None).to_dict("records")[0]
 
 
-def creer(conn, id_machine: str, creneau: pd.Timestamp, maintenant: pd.Timestamp, cause_predite: str | None) -> dict:
-    """Un ordre planifié, seulement sur un des créneaux proposés pour cette machine."""
+def occupes(conn: duckdb.DuckDBPyConnection, creneau: pd.Timestamp) -> set[str]:
+    """Techniciens qui ont déjà un ordre planifié sur ce créneau."""
+    lignes = conn.execute("SELECT technicien FROM ordres_travail WHERE statut = 'planifie' AND creneau = ?", [creneau])
+    return {t for (t,) in lignes.fetchall()}
+
+
+def creer(
+    conn, id_machine: str, creneau: pd.Timestamp, technicien: str, maintenant: pd.Timestamp, cause: str | None
+) -> dict:
+    """
+    Un ordre planifié, seulement sur un des créneaux proposés pour cette machine et avec un technicien libre à cette
+    heure (l'appelant vérifie qu'il est de l'équipe en poste).
+    """
     pris = [o["creneau"] for o in lister(conn, "planifie", id_machine)]
     if pd.Timestamp(creneau) not in [c["debut"] for c in creneaux(maintenant, pris)]:
         raise ErreurIntervention(f"Créneau non proposé : {creneau}")
+    if technicien in occupes(conn, creneau):
+        raise ErreurIntervention(f"Technicien déjà occupé sur ce créneau : {technicien}")
     (id_ordre,) = conn.execute(
-        "INSERT INTO ordres_travail (id_machine, cree_le, creneau, cause_predite) VALUES (?, ?, ?, ?) RETURNING id",
-        [id_machine, maintenant, creneau, cause_predite],
+        """INSERT INTO ordres_travail (id_machine, cree_le, creneau, cause_predite, technicien)
+           VALUES (?, ?, ?, ?, ?) RETURNING id""",
+        [id_machine, maintenant, creneau, cause, technicien],
     ).fetchone()
     return lire(conn, id_ordre)
 
