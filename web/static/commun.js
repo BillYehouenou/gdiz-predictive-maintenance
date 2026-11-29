@@ -12,7 +12,11 @@ export const envoyer = (chemin, corps) =>
 // Échappe tout texte venu des données avant de l'insérer dans le HTML
 export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-const fr = (d) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: d, minimumFractionDigits: d });
+// Séparateur de milliers : espace insécable normale, l'espace fine du format français étant à peine visible en Inter
+const fr = (d) => {
+  const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: d, minimumFractionDigits: d });
+  return { format: (v) => format.format(v).replace(/\u202f/g, "\u00a0") };
+};
 export const nombre = (v, d = 0) => (v == null ? "—" : fr(d).format(v));
 export const pourcent = (v, d = 1) => (v == null ? "—" : `${fr(d).format(v * 100)} %`);
 export const millions = (v, d = 1) => `${fr(d).format(v / 1e6)} M`;

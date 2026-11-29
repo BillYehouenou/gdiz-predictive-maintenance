@@ -21,7 +21,7 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--fond); color: var(--texte); font: 14px/20px var(--police); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+body { margin: 0; background: var(--fond); color: var(--texte); font: 14px/20px var(--police); letter-spacing: -0.01em; }
 h1, h2, h3, p { margin: 0; }
 a { color: var(--bleu); }
 a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--bleu); outline-offset: 2px; }
