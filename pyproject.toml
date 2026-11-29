@@ -1,6 +1,6 @@
 [project]
 name = "gdiz-predictive-maintenance"
-version = "0.1.0"
+version = "2.0.0"
 description = "Plateforme MLOps de maintenance prédictive pour les machines textiles de la GDIZ Bénin"
 readme = "README.md"
 requires-python = ">=3.11"
