@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from src.config import CHEMIN_DB, CIBLE, PAS, TABLE
+from src.simulation import DATE_DEBUT
 
 logger = logging.getLogger(__name__)
 
@@ -28,10 +29,11 @@ LIGNES_HISTORIQUE = int(HISTORIQUE / PAS)
 
 MODES_PANNE_PREDICTIBLES = ("TWF", "HDF", "OSF")  # PWF et RNF n'ont pas de signe avant-coureur
 HORIZON = pd.Timedelta("120h")
-DATE_VALIDATION, DATE_TEST = pd.Timestamp("2024-10-01"), pd.Timestamp("2025-01-01")
-# Fenêtres de validation pour comparer les modèles : chaque trimestre 2024 après le premier
-PLIS = [(pd.Timestamp("2024-04-01"), pd.Timestamp("2024-07-01")), (pd.Timestamp("2024-07-01"), DATE_VALIDATION),
-        (DATE_VALIDATION, DATE_TEST)]  # fmt: skip
+# Découpage dérivé du début de la simulation : train sur 9 mois, validation sur le 4e trimestre, test sur la 2e année
+TRIMESTRES = [DATE_DEBUT + pd.DateOffset(months=3 * k) for k in range(5)]
+DATE_VALIDATION, DATE_TEST = TRIMESTRES[3], TRIMESTRES[4]
+# Fenêtres de validation pour comparer les modèles : chaque trimestre de la 1re année après le premier
+PLIS = list(zip(TRIMESTRES[1:4], TRIMESTRES[2:5]))
 # Une machine sur cinq n'est vue qu'au test : mesure la généralisation à une machine neuve
 MACHINES_RESERVEES = [f"GDIZ_TEX_M_{i:02d}" for i in range(5, 51, 5)]
 # Bornes physiques larges : une valeur hors bornes est signalée, jamais bloquante
@@ -127,6 +129,6 @@ def decouper_pli(df: pd.DataFrame, debut: pd.Timestamp, fin: pd.Timestamp) -> tu
 
 
 def decouper(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Train avant octobre 2024, validation jusqu'à fin 2024, test sur 2025 (toutes machines)."""
+    """Train sur les 9 premiers mois, validation sur le trimestre suivant, test sur la 2e année (toutes machines)."""
     train, validation = decouper_pli(df, DATE_VALIDATION, DATE_TEST)
     return train, validation, df[df["timestamp"] >= DATE_TEST]
