@@ -12,7 +12,7 @@ demo:  ## Tout sans Docker (registre, données et modèle si besoin) et ouvre le
 install:  ## Installe les dépendances
 	uv sync --frozen
 
-generate-data:  ## Génère le dataset (météo réelle Open-Meteo + simulation des machines --> DuckDB)
+generate-data:  ## Génère le dataset (météo réelle versionnée + simulation des machines --> DuckDB)
 	$(UV_RUN) python -m simulation.generer
 
 mlflow:  ## Démarre le registre MLflow sur http://localhost:5050 (Docker)

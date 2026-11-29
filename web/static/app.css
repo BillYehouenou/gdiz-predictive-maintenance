@@ -1,4 +1,9 @@
 /* Tableau de bord. Couleurs : uniquement ces variables ; le thème (clair ou sombre) est posé au chargement par base.html. */
+/* Inter (SIL OFL 1.1, fonts/OFL.txt), servie localement : même rendu hors ligne */
+@font-face {
+  font-family: "Inter"; font-style: normal; font-weight: 400 700; font-display: swap;
+  src: url("fonts/inter-latin.woff2") format("woff2");
+}
 :root {
   --police: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif; --rayon: 18px;
   --bg: #f4f6f9; --bg-verre: rgba(244, 246, 249, 0.72); --surface: #ffffff; --surface-2: #f4f6f9; --case: #eef0f5;

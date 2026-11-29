@@ -5,13 +5,12 @@ dérives de capteurs, etc.). Usage : python -m simulation.generer
 
 import logging
 import pathlib
-from datetime import timedelta
 
 import duckdb
 import numpy as np
 import pandas as pd
 
-from simulation.meteo import charger_meteo
+from simulation.meteo import lire_meteo
 from simulation.physique import ConfigDonneesSynthetiques, EvolueurEtatMachine, GenerateurContexteExogene
 from src.config import TABLE
 
@@ -71,9 +70,7 @@ def ecrire(df: pd.DataFrame, chemin_db: pathlib.Path):
 
 def generer(config: ConfigDonneesSynthetiques | None = None) -> pd.DataFrame:
     config = config or ConfigDonneesSynthetiques()
-    debut = config.date_debut.date()
-    meteo = charger_meteo(config.fichier_duckdb, debut, debut + timedelta(days=config.duree_jours - 1))
-    df_global = GenerateurContexteExogene(config).generer_contexte_global(meteo)
+    df_global = GenerateurContexteExogene(config).generer_contexte_global(lire_meteo())
     gammes = ["L", "M", "H"]
     machines = [
         EvolueurEtatMachine(m, gammes[i % 3], df_global, config).evoluer_etats() for i, m in enumerate(config.ids_machines)

@@ -19,6 +19,10 @@ make demo
 
 Ou, avec Docker seulement (ni Python ni uv) : `docker compose up`, puis http://localhost:8000.
 
+Tout tourne hors ligne : la météo horaire réelle de la GDIZ sur 2024-2025 est versionnée dans
+`simulation/meteo_2024_2025.csv`. Source : [Open-Meteo](https://open-meteo.com) (réanalyse ERA5 et poussière CAMS),
+licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 
 ## Déploiement Docker
 

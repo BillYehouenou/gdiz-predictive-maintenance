@@ -33,7 +33,7 @@ jobs:
             data/raw
             mlflow.db
             mlruns
-          key: pipeline-${{ hashFiles('simulation/**/*.py', 'src/**/*.py', 'uv.lock') }}
+          key: pipeline-${{ hashFiles('simulation/**', 'src/**/*.py', 'uv.lock') }}
       - name: Générer les données, entraîner et scorer (si le cache ne correspond pas)
         if: steps.cache.outputs.cache-hit != 'true'
         run: uv run python -m simulation.generer && uv run python -m src.train && uv run python -m src.modele
