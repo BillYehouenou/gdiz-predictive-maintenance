@@ -5,6 +5,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from src.interventions import Resultat
+
+Cause = Literal["TWF", "HDF", "OSF", "PWF", "RNF"]
+
 
 class DonneesMachine(BaseModel):
     """Un relevé de capteurs et de compteurs GMAO ; avec id_machine, l'historique en base complète les features."""
@@ -45,6 +49,7 @@ class Indicateurs(BaseModel):
     cout: float = Field(description="Coût des pannes en FCFA, durée réelle des réparations comprise")
     heures_arret: float
     heures_marche: float
+    heures_entretien: float = Field(description="Entretiens préventifs : arrêts planifiés, hors week-ends")
     pannes: int
 
 
@@ -82,7 +87,7 @@ class EtatMachine(BaseModel):
     statut: Literal["normal", "surveillance", "panne_predite", "en_panne"]
     risque: float = Field(description="Probabilité de panne à 5 jours")
     criticite: float = Field(description="Part de production perdue si la machine s'arrête, sur 10")
-    zone: Literal["surveiller", "planifier", "agir"] | None
+    etape: str = Field(description="Préparation, filature, tissage ou finition")
     cause: str | None = Field(description="Famille physique dominante, si en alerte")
     sante: int
 
@@ -120,6 +125,9 @@ class Capteur(BaseModel):
 
 class FicheMachine(EtatMachine):
     seuil: float
+    machines_etape: int = Field(description="Machines de la même étape : redondance de la chaîne")
+    vibration: float | None = Field(description="Dernier relevé en marche (mm/s)")
+    zone_iso: Literal["A", "B", "C", "D"] | None = Field(description="Zone ISO 20816-3 (groupe 2, fixation rigide)")
     contributions: list[Contribution]
     historique: list[EvenementPanne]
     douze_mois: Indicateurs
@@ -127,9 +135,37 @@ class FicheMachine(EtatMachine):
     pannes_30j: int
 
 
-class PointRisque(BaseModel):
-    timestamp: datetime
-    risque: float | None = Field(description="Vide quand la machine n'a pas tourné (arrêt, panne, délestage)")
-    arret: bool = Field(description="Arrêt planifié (week-end) sur tout le pas : l'état de la machine est figé")
-    delestage: bool
-    panne: bool
+class Creneau(BaseModel):
+    debut: datetime
+    fin: datetime
+    conseille: bool = Field(description="Le plus proche : conseillé")
+
+
+class NouvelOrdre(BaseModel):
+    id_machine: str = Field(examples=["GDIZ_TEX_M_20"])
+    creneau: datetime = Field(description="Début d'un des créneaux proposés par /machines/{id}/creneaux")
+
+
+class Cloture(BaseModel):
+    resultat: Resultat = Field(
+        description="defaut_confirme (panne évitée), degradation (utile, en avance) ou rien (fausse alerte)"
+    )
+    cause_reelle: Cause | None = None
+    duree_h: float = Field(ge=0, le=48, description="Durée de l'intervention (h)")
+    commentaire: str = Field(default="", max_length=2000)
+
+
+class OrdreTravail(BaseModel):
+    id: int
+    id_machine: str
+    numero: str
+    nom: str
+    cree_le: datetime = Field(description="Date des données à la création")
+    creneau: datetime
+    cause_predite: str | None = Field(description="Famille dominante de l'alerte, si la machine était en alerte")
+    statut: Literal["planifie", "cloture"]
+    resultat: Resultat | None
+    cause_reelle: Cause | None
+    duree_h: float | None
+    commentaire: str | None
+    gain_estime: float | None = Field(description="Panne évitée : coût subi moins celui de l'intervention (FCFA)")

@@ -6,14 +6,25 @@ from contextlib import asynccontextmanager
 
 import duckdb
 import pandas as pd
-from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from app.schemas import DonneesMachine, EtatParc, FicheMachine, InfoModele, PointRisque, ReponsePrediction, TableauParc
-from src import metier
-from src.config import JOURS_PREDICTIONS, PAS, RACINE, TABLE
+from app.schemas import (
+    Cloture,
+    Creneau,
+    DonneesMachine,
+    EtatParc,
+    FicheMachine,
+    InfoModele,
+    NouvelOrdre,
+    OrdreTravail,
+    ReponsePrediction,
+    TableauParc,
+)
+from src import interventions, metier
+from src.config import PAS, RACINE, TABLE
 from src.donnees import LIGNES_HISTORIQUE, calculer_features
 from src.modele import ExplicateurCause, Predicteur
 
@@ -159,15 +170,6 @@ def machine(id_machine: str):
     return _lire(_fiche, id_machine)
 
 
-@router.get("/machines/{id_machine}/risque", response_model=list[PointRisque])
-def risque(id_machine: str, jours: int = Query(JOURS_PREDICTIONS, ge=1, le=JOURS_PREDICTIONS)):
-    """Risque prédit par pas de 2 h, délestages et pannes constatées."""
-    serie = _lire(metier.serie_risque, id_machine, jours)
-    if serie.empty:
-        raise HTTPException(status_code=404, detail=f"Machine inconnue : {id_machine}")
-    return serie.astype(object).where(serie.notna(), None).to_dict("records")
-
-
 @router.get("/info", response_model=InfoModele)
 def info_modele():
     """Version et seuil du @champion chargé en mémoire."""
@@ -186,14 +188,82 @@ def recharger():
     return info_modele()
 
 
+def _ordres(conn: duckdb.DuckDBPyConnection, ordres: list[dict]) -> list[dict]:
+    """Ordres de travail avec la machine et, pour une panne évitée, sa valeur estimée."""
+    machines = metier.lire_machines(conn)
+    return [
+        {
+            **o,
+            "numero": metier.numero_machine(o["id_machine"]),
+            "nom": machines[o["id_machine"]]["nom_machine"],
+            "gain_estime": metier.gain_panne_evitee(machines[o["id_machine"]], metier.DUREE_REPARATION_TYPIQUE_H)
+            if o["resultat"] == "defaut_confirme"
+            else None,
+        }
+        for o in ordres
+    ]
+
+
+@router.get("/machines/{id_machine}/creneaux", response_model=list[Creneau])
+def creneaux(id_machine: str):
+    """Les prochains arrêts du week-end après la date des données, hors créneaux déjà pris par cette machine."""
+    if metier.numero_machine(id_machine) is None:
+        raise HTTPException(status_code=404, detail=f"Machine inconnue : {id_machine}")
+    with interventions.connexion() as conn:
+        pris = [o["creneau"] for o in interventions.lister(conn, "planifie", id_machine)]
+    return interventions.creneaux(_lire(metier.fin_donnees), pris)
+
+
+@router.get("/interventions", response_model=list[OrdreTravail])
+def lister_interventions(statut: str | None = None, id_machine: str | None = None):
+    """Ordres de travail, filtrables par statut (planifie, cloture) et par machine."""
+    with interventions.connexion() as conn:
+        ordres = interventions.lister(conn, statut, id_machine)
+    return _lire(_ordres, ordres)
+
+
+@router.post("/interventions", response_model=OrdreTravail, status_code=201)
+def creer_intervention(demande: NouvelOrdre):
+    """Planifie une intervention sur un créneau proposé ; la cause de l'alerte en cours est gardée avec l'ordre."""
+    etat = next(iter(_lire(metier.etat_parc, _predicteur().seuil, demande.id_machine)), None)
+    if etat is None:
+        raise HTTPException(status_code=404, detail=f"Machine inconnue : {demande.id_machine}")
+    try:
+        with interventions.connexion() as conn:
+            ordre = interventions.creer(
+                conn, demande.id_machine, pd.Timestamp(demande.creneau), _lire(metier.fin_donnees), etat["cause"]
+            )
+    except interventions.ErreurIntervention as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return _lire(_ordres, [ordre])[0]
+
+
+@router.post("/interventions/{id_ordre}/cloture", response_model=OrdreTravail)
+def cloturer_intervention(id_ordre: int, cloture: Cloture):
+    """Compte rendu du technicien : enregistré comme étiquette réelle de l'alerte."""
+    try:
+        with interventions.connexion() as conn:
+            ordre = interventions.cloturer(conn, id_ordre, **cloture.model_dump())
+    except interventions.ErreurIntervention as e:
+        raise HTTPException(status_code=404 if isinstance(e, interventions.OrdreInconnu) else 409, detail=str(e))
+    return _lire(_ordres, [ordre])[0]
+
+
 app.include_router(router)
 
 
-# Pages : le HTML ne contient que les libellés des périodes, le JavaScript lit l'API
+# Pages : le serveur rend l'en-tête (date des données, ordres planifiés) et les libellés ; le JavaScript lit l'API
+def _page(request: Request, gabarit: str, titre: str, page: str, **contexte) -> HTMLResponse:
+    fin = _lire(metier.fin_donnees)
+    with interventions.connexion() as conn:
+        planifiees = len(interventions.lister(conn, "planifie"))
+    entete = {"titre": titre, "page": page, "date_donnees": metier.libelle_date(fin), "planifiees": planifiees}
+    return gabarits.TemplateResponse(request, gabarit, entete | contexte)
+
+
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def page_parc(request: Request):
-    periodes = metier.libelles_periodes(_lire(metier.fin_donnees))
-    return gabarits.TemplateResponse(request, "parc.html", {"titre": "Parc", "page": "parc", "periodes": periodes})
+    return _page(request, "parc.html", "Parc", "parc", periodes=metier.libelles_periodes(_lire(metier.fin_donnees)))
 
 
 @app.get("/machines", include_in_schema=False)
@@ -204,10 +274,14 @@ def page_machine_prioritaire():
     return RedirectResponse(f"/machines/{max(candidates, key=lambda m: m['risque'])['id_machine']}")
 
 
+@app.get("/interventions", response_class=HTMLResponse, include_in_schema=False)
+def page_interventions(request: Request):
+    return _page(request, "interventions.html", "Interventions", "interventions")
+
+
 @app.get("/machines/{id_machine}", response_class=HTMLResponse, include_in_schema=False)
 def page_machine(request: Request, id_machine: str):
     numero = metier.numero_machine(id_machine)
     if numero is None:
         raise HTTPException(status_code=404, detail=f"Machine inconnue : {id_machine}")
-    contexte = {"titre": f"Machine M{numero}", "page": "machine", "id_machine": id_machine, "numero": numero}
-    return gabarits.TemplateResponse(request, "machine.html", contexte)
+    return _page(request, "machine.html", f"Machine M{numero}", "machine", id_machine=id_machine, numero=numero)

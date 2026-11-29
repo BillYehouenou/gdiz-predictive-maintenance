@@ -1,151 +1,199 @@
-import { CAUSES, LIBELLES_STATUT, compter, dateHeure, erreur, esc, lire, millions, nombre, pastille, pourcent, squelette } from "./commun.js";
-import { matrice } from "./graphiques.js";
+import { CAUSES, LIBELLES_STATUT, dateLongue, erreur, esc, heure, jourCourt, lire, millions, montant, nombre, pourcent, squelette } from "./commun.js";
 
 const $ = (id) => document.getElementById(id);
-const dialogue = $("detail");
-let indicateurs = []; // cartes de la période affichée, relues à l'ouverture du détail
-const valeursAffichees = {}; // les compteurs repartent de la valeur de la période précédente
+let ordres = []; // ordres de travail : semaine et pannes évitées
 
-const signe = (v, texte) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${texte}`;
-
-// Explication métier de chaque indicateur, avec les chiffres de la période
-function details(a) {
-  const heuresPanne = a.disponibilite ? (a.heures_marche * (1 - a.disponibilite)) / a.disponibilite : 0;
-  return {
-    dispo: [
-      ["Ce que ça mesure", "La part du temps où les machines devaient tourner et tournaient vraiment. Les délestages SBEE et les entretiens planifiés sont exclus : ils ne disent rien de l'état des machines."],
-      ["Calcul", `${nombre(a.heures_marche)} h de marche ÷ (${nombre(a.heures_marche)} h + ${nombre(heuresPanne)} h en panne) = ${pourcent(a.disponibilite, 2)}.`],
-      ["Pourquoi ça compte", `Un point de disponibilité représente environ ${nombre((a.heures_marche + heuresPanne) / 100)} h de production sur la période.`],
-    ],
-    mtbf: [
-      ["Ce que ça mesure", "Le temps moyen de marche d'une machine entre deux pannes (Mean Time Between Failures)."],
-      ["Calcul", `${nombre(a.heures_marche)} h de marche ÷ ${a.pannes} pannes = ${nombre(a.mtbf_h)} h.`],
-      ["Pourquoi ça compte", `Une panne tous les ${nombre((a.mtbf_h ?? 0) / 24)} jours de marche par machine : plus il monte, moins la production s'arrête.`],
-    ],
-    cout: [
-      ["Ce que ça mesure", "Ce que les pannes ont réellement coûté à l'usine sur la période."],
-      ["Calcul", `${a.pannes} pannes × ${millions(a.pannes ? a.cout / a.pannes : 0, 2)} FCFA en moyenne. Chaque panne compte les pièces, la production perdue et le technicien pendant la durée réelle d'arrêt, et le tissu rebuté.`],
-      ["Pourquoi ça compte", "C'est le montant que le modèle cherche à réduire : une panne annoncée devient un entretien planifié."],
-    ],
-    arret: [
-      ["Ce que ça mesure", "Le temps total de réparation après une panne."],
-      ["Calcul", `${nombre(a.heures_arret)} h sur ${a.pannes} pannes : ${nombre(a.pannes ? a.heures_arret / a.pannes : 0, 1)} h de réparation en moyenne (MTTR).`],
-      ["Pourquoi ça compte", "Chaque heure d'arrêt est de la production perdue et un technicien mobilisé."],
-    ],
-  };
-}
-
-// clé, libellé, couleur, encre, unité, champ, plus est mieux, valeur affichée (nombre, décimales, suffixe), écart affiché
+// Indicateurs : valeur, écart à la période précédente et explication du calcul (ouverte par le « + »)
 const KPIS = [
-  ["dispo", "Disponibilité", "good", "good-ink", "%", "disponibilite", true, (v) => [v * 100, 1, ""], (e) => `${nombre(Math.abs(e) * 100, 2)} pt`],
-  ["mtbf", "MTBF moyen", "blue", "blue", "h de marche", "mtbf_h", true, (v) => [v, 0, ""], (e) => `${nombre(Math.abs(e))} h`],
-  ["cout", "Coût des pannes", "orange", "orange-ink", "FCFA", "cout", false, (v) => [v / 1e6, 1, " M"], (e) => millions(Math.abs(e))],
-  ["arret", "Heures d'arrêt subies", "indigo", "indigo", "h", "heures_arret", false, (v) => [v, 0, ""], (e) => `${nombre(Math.abs(e))} h`],
+  {
+    cle: "disponibilite", libelle: "Disponibilité", unite: "%", dec: 1, plusEstMieux: true,
+    valeur: (a) => (a.disponibilite == null ? null : a.disponibilite * 100), ecart: (e) => `${nombre(e, 1)} pt`,
+    explication: (a) => {
+      const panne = a.disponibilite ? (a.heures_marche * (1 - a.disponibilite)) / a.disponibilite : 0;
+      return { titre: "Part du temps de marche sans panne", formule: ["Heures de marche", "Marche + panne"],
+        lignes: [["Heures de marche du parc", `${nombre(a.heures_marche)} h`], ["Heures en panne", `${nombre(panne)} h`]],
+        total: ["Disponibilité", pourcent(a.disponibilite, 2)],
+        note: "Hors week-ends, délestages SBEE et entretiens planifiés : ils ne disent rien de l'état des machines." };
+    },
+  },
+  {
+    cle: "mtbf", libelle: "MTBF", unite: "h", dec: 0, plusEstMieux: true, valeur: (a) => a.mtbf_h, ecart: (e) => `${nombre(e)} h`,
+    explication: (a) => ({ titre: "Temps moyen entre deux pannes", formule: ["Heures de marche", "Nombre de pannes"],
+      lignes: [["Heures de marche du parc", `${nombre(a.heures_marche)} h`], ["Pannes subies", nombre(a.pannes)]],
+      total: ["MTBF", `${nombre(a.mtbf_h)} h`],
+      note: "Hors week-ends, délestages SBEE et arrêts d'entretien. Plus il est haut, mieux c'est." }),
+  },
+  {
+    cle: "mttr", libelle: "MTTR", unite: "h", dec: 1, plusEstMieux: false,
+    valeur: (a) => (a.pannes ? a.heures_arret / a.pannes : null), ecart: (e) => `${nombre(e, 1)} h`,
+    explication: (a) => ({ titre: "Durée moyenne d'une réparation", formule: ["Heures de réparation", "Nombre de pannes"],
+      lignes: [["Heures de réparation", `${nombre(a.heures_arret)} h`], ["Pannes subies", nombre(a.pannes)]],
+      total: ["MTTR", `${nombre(a.pannes ? a.heures_arret / a.pannes : null, 1)} h`],
+      note: "Chaque heure de réparation est de la production perdue et un technicien mobilisé. Plus il est bas, mieux c'est." }),
+  },
+  {
+    cle: "planifiee", libelle: "Maintenance planifiée", unite: "% des heures", dec: 0, plusEstMieux: true,
+    valeur: (a) => (a.heures_entretien + a.heures_arret ? (100 * a.heures_entretien) / (a.heures_entretien + a.heures_arret) : null),
+    ecart: (e) => `${nombre(e)} pt`,
+    explication: (a) => ({ titre: "Part des arrêts machine qui étaient prévus", formule: ["Heures d'entretien", "Entretien + réparation"],
+      lignes: [["Heures d'entretien préventif", `${nombre(a.heures_entretien)} h`], ["Heures de réparation", `${nombre(a.heures_arret)} h`]],
+      total: ["Maintenance planifiée", `${nombre(a.heures_entretien + a.heures_arret ? (100 * a.heures_entretien) / (a.heures_entretien + a.heures_arret) : null)} %`],
+      note: "Un arrêt planifié coûte moins qu'une panne : c'est ce que le modèle cherche à faire monter." }),
+  },
 ];
 
+const delta = (k, a, p, libellePrec) => {
+  const v = k.valeur(a), w = p && k.valeur(p);
+  if (v == null || w == null) return "";
+  const e = v - w, nul = Number(Math.abs(e).toFixed(k.dec)) === 0; // « = » si l'écart arrondi est nul
+  const sens = nul ? "" : (e > 0) === k.plusEstMieux ? "bon" : "mauvais";
+  return `<p class="delta ${sens}">${nul ? "=" : e > 0 ? "▲ +" : "▼ −"}${esc(k.ecart(Math.abs(e)))} vs ${esc(libellePrec.replace("jours précédents", "j préc."))}</p>`;
+};
+
+const explication = ({ titre, formule, lignes, total, note }) => `<div class="explication" role="dialog" aria-label="${esc(titre)}">
+  <b>${esc(titre)}</b>
+  <div class="formule"><b>${esc(formule[0])}</b><span>÷</span><b>${esc(formule[1])}</b></div>
+  <dl>${lignes.map(([l, v]) => `<div><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`).join("")}
+    <div class="total"><dt>${esc(total[0])}</dt><dd>${esc(total[1])}</dd></div></dl>
+  <p>${esc(note)}</p>
+</div>`;
+
+const carteKpi = (cle, libelle, valeur, unite, pied, detail) => `<article class="kpi" data-kpi="${cle}">
+  <h3>${esc(libelle)}</h3>
+  <p class="kpi-valeur">${valeur}<small>${esc(unite)}</small></p>
+  ${pied}
+  <button type="button" class="plus" aria-expanded="false" aria-label="Explication : ${esc(libelle)}">
+    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+  ${detail}
+</article>`;
+
 function afficherIndicateurs(t) {
-  const a = t.indicateurs, p = t.indicateurs_precedents ?? {}, d = details(a);
-  indicateurs = KPIS.map(([cle, libelle, couleur, encre, unite, champ, plusEstMieux, affichage, ecart]) => {
-    const [num, dec, suffixe] = affichage(a[champ]);
-    let delta = "";
-    if (p[champ] != null && a[champ] != null) {
-      const e = a[champ] - p[champ], nul = Math.abs(e) < 1e-9;
-      const sens = nul ? "" : (e > 0) === plusEstMieux ? "bon" : "mauvais";
-      delta = `<span class="delta ${sens}">${nul ? "=" : e > 0 ? "▲" : "▼"} ${esc(signe(e, ecart(e)))}</span> vs ${esc(t.periode.libelle_precedente)}`;
-    }
-    const valeur = `${nombre(num, dec)}${suffixe}`;
-    return { cle, libelle, couleur: `var(--${couleur})`, encre: `var(--${encre})`, unite, num, dec, suffixe, valeur, delta, explication: d[cle] };
-  });
-  const compteur = (k) => `<span data-compte="${k.num}" data-depart="${valeursAffichees[k.cle] ?? 0}" data-dec="${k.dec}" data-suffixe="${k.suffixe}">${esc(k.valeur)}</span>`;
-  $("kpis").innerHTML = indicateurs.map((k, i) => `<article class="kpi" style="--i: ${i}">
-    <h3><span class="point" style="background: ${k.couleur}" aria-hidden="true"></span>${esc(k.libelle)}</h3>
-    <p class="kpi-valeur">${compteur(k)}<small> ${esc(k.unite)}</small></p>
-    <p class="kpi-pied">${k.delta}</p>
-    <button type="button" class="plus" data-kpi="${k.cle}" aria-label="Détail : ${esc(k.libelle)}" aria-haspopup="dialog">
-      <span aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
-    </button>
-  </article>`).join("");
-  compter($("kpis"));
-  indicateurs.forEach((k) => { if (Number.isFinite(k.num)) valeursAffichees[k.cle] = k.num; });
+  const a = t.indicateurs, p = t.indicateurs_precedents;
+  const cartes = KPIS.map((k) =>
+    carteKpi(k.cle, k.libelle, nombre(k.valeur(a), k.dec), k.unite, delta(k, a, p, t.periode.libelle_precedente), explication(k.explication(a))),
+  );
+  // Pannes évitées : ordres clôturés « défaut confirmé », valorisés comme une panne de durée typique remplacée par l'intervention
+  const evitees = ordres.filter((o) => o.resultat === "defaut_confirme");
+  const gain = evitees.reduce((s, o) => s + o.gain_estime, 0);
+  cartes.push(carteKpi("evitees", "Pannes évitées", nombre(evitees.length), `≈ ${montant(gain)} FCFA`,
+    '<p class="delta">à la clôture des ordres de travail</p>',
+    explication({ titre: "Pannes évitées grâce aux alertes", formule: ["Ordres clôturés", "« Défaut confirmé »"],
+      lignes: [["Ordres de travail clôturés", nombre(ordres.filter((o) => o.statut === "cloture").length)], ["Défaut confirmé par le technicien", nombre(evitees.length)]],
+      total: ["Valeur estimée", `${montant(gain)} FCFA`],
+      note: "Chaque panne évitée vaut une panne de 3 h (médiane) moins l'intervention planifiée de 2 h. Le compte rendu sert d'étiquette au modèle." })));
+  $("kpis").innerHTML = cartes.join("");
 }
 
-// Détail au premier plan : <dialog> modal, fermé par la croix, Échap ou un clic sur le voile
+// Une seule explication ouverte à la fois ; fermée par la croix, Échap ou un clic ailleurs
+function fermerExplications(sauf) {
+  document.querySelectorAll(".kpi.ouvert").forEach((k) => {
+    if (k === sauf) return;
+    k.classList.remove("ouvert");
+    k.querySelector(".plus").setAttribute("aria-expanded", "false");
+  });
+}
 $("kpis").addEventListener("click", (e) => {
   const bouton = e.target.closest(".plus");
-  const k = bouton && indicateurs.find((i) => i.cle === bouton.dataset.kpi);
-  if (!k) return;
-  dialogue.innerHTML = `<button type="button" class="fermer" aria-label="Fermer"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-    <div>
-      <h2 id="detail-titre" style="color: ${k.encre}"><span class="point" style="width: 10px; height: 10px; background: ${k.couleur}" aria-hidden="true"></span>${esc(k.libelle)}</h2>
-      <p class="detail-valeur"><span data-compte="${k.num}" data-dec="${k.dec}" data-suffixe="${k.suffixe}">${esc(k.valeur)}</span><small> ${esc(k.unite)}</small></p>
-      ${k.delta ? `<p class="kpi-pied">${k.delta}</p>` : ""}
-    </div>
-    ${k.explication.map(([titre, texte]) => `<section><h3 style="color: ${k.encre}">${esc(titre)}</h3><p>${esc(texte)}</p></section>`).join("")}`;
-  dialogue.querySelector(".fermer").addEventListener("click", () => dialogue.close());
-  dialogue.showModal();
-  compter(dialogue);
+  if (!bouton) return;
+  const kpi = bouton.closest(".kpi"), ouvert = !kpi.classList.contains("ouvert");
+  fermerExplications(kpi);
+  kpi.classList.toggle("ouvert", ouvert);
+  bouton.setAttribute("aria-expanded", String(ouvert));
 });
-dialogue.addEventListener("click", (e) => { if (e.target === dialogue) dialogue.close(); });
+document.addEventListener("click", (e) => { if (!e.target.closest(".kpi")) fermerExplications(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") fermerExplications(); });
 
+// Barres par gamme : seulement les causes présentes, légende commune en dessous
 function afficherCauses(t) {
-  const causes = Object.keys(CAUSES);
   const parGamme = { L: {}, M: {}, H: {} };
   t.pannes_par_gamme.forEach((p) => { parGamme[p.gamme][p.cause] = p.pannes; });
   const max = Math.max(1, ...t.pannes_par_gamme.map((p) => p.pannes));
-  const total = (g) => Object.values(parGamme[g]).reduce((a, b) => a + b, 0);
-  $("causes-sous-titre").textContent = `${t.periode.libelle} · ${t.indicateurs.pannes} pannes`;
-  $("causes-legende").innerHTML = causes.map((c) => `<li><span class="point" style="background: ${CAUSES[c].couleur}"></span>${esc(CAUSES[c].libelle)}</li>`).join("");
-  $("causes").innerHTML = `<div class="groupes" role="img" aria-label="Pannes par gamme et par cause : ${["L", "M", "H"].map((g) => `gamme ${g} ${total(g)}`).join(", ")}">${["L", "M", "H"]
-    .map((g) => `<div class="groupe"><div class="groupe-tete"><b>Gamme ${g}</b><span class="discret">${total(g)} pannes</span></div><div class="barres">${causes
-      .map((c) => {
-        const n = parGamme[g][c] ?? 0;
-        const h = Math.max(6, Math.round((n / max) * 120));
-        return `<div class="barre" style="--h: ${h}px; --i: ${causes.indexOf(c)}" data-bulle="${esc(CAUSES[c].libelle)} · ${n} panne${n > 1 ? "s" : ""}"><span>${n}</span><div style="height: ${h}px; background: ${CAUSES[c].couleur}"></div></div>`;
-      })
-      .join("")}</div></div>`)
+  $("causes-sous-titre").textContent = `${t.periode.libelle} · ${nombre(t.indicateurs.pannes)} pannes`;
+  if (!t.indicateurs.pannes) { $("causes").innerHTML = '<p class="vide">Aucune panne sur la période.</p>'; return; }
+  const groupes = ["L", "M", "H"].map((g) => {
+    const causes = Object.keys(CAUSES).filter((c) => parGamme[g][c]);
+    const total = causes.reduce((s, c) => s + parGamme[g][c], 0);
+    const barres = causes.map((c) => `<div class="barre" title="${esc(CAUSES[c].libelle)} · ${parGamme[g][c]}">
+      <span>${parGamme[g][c]}</span><div style="height: ${Math.round((parGamme[g][c] / max) * 120)}px; background: ${CAUSES[c].couleur}"></div></div>`);
+    return `<div class="groupe"><div class="barres">${barres.join("")}</div>
+      <div class="groupe-pied"><b>Gamme ${g}</b><span class="discret">${total} panne${total > 1 ? "s" : ""}</span></div></div>`;
+  });
+  $("causes").innerHTML = `<div class="groupes" role="img" aria-label="Pannes par gamme et par cause">${groupes.join("")}</div>
+    <ul class="legende">${Object.values(CAUSES).map((c) => `<li><span class="point" style="background: ${c.couleur}"></span>${esc(c.libelle)}</li>`).join("")}</ul>`;
+}
+
+// Coût par semaine (3 mois ou moins) ou par mois : période en noir, précédente en gris juste à côté
+function afficherCout(t) {
+  const serie = t.cout_serie, prec = t.cout_serie_precedente.slice(0, serie.length);
+  const total = t.indicateurs.cout, totalPrec = t.indicateurs_precedents?.cout;
+  let variation = "";
+  if (totalPrec) {
+    const e = (total - totalPrec) / totalPrec;
+    variation = `<p class="delta ${e <= 0 ? "bon" : "mauvais"}">${e <= 0 ? "▼ −" : "▲ +"}${nombre(Math.abs(e) * 100)} % vs ${esc(t.periode.libelle_precedente)} (≈ ${millions(totalPrec)})</p>`;
+  }
+  $("cout-total").innerHTML = `<p class="cout-total"><b>${millions(total)}</b> FCFA · ${esc(t.periode.libelle)}</p>${variation}`;
+  $("cout-legende").innerHTML = `<li><span class="temoin" style="background: var(--texte)"></span>${esc(t.periode.libelle)}</li>` +
+    (prec.length ? `<li><span class="temoin" style="background: var(--gris-clair)"></span>${esc(t.periode.libelle_precedente)}</li>` : "");
+  if (!serie.length) { $("cout").innerHTML = '<p class="vide">Aucune panne sur la période.</p>'; return; }
+  const max = Math.max(1, ...serie.map((p) => p.cout), ...prec.map((p) => p.cout));
+  const mensuel = serie.length > 1 && serie.every((p) => p.debut.endsWith("-01"));
+  const etiquette = (iso) => new Date(iso).toLocaleDateString("fr-FR", mensuel ? { month: "short" } : { day: "2-digit", month: "2-digit" });
+  const h = (v) => Math.round((v / max) * 150);
+  const valeurs = serie.length <= 13;
+  $("cout").innerHTML = `<div class="cout" style="--n: ${serie.length}" role="img" aria-label="Coût des pannes par ${mensuel ? "mois" : "semaine"}">${serie
+    .map((p, i) => `<div class="colonne" title="${esc(etiquette(p.debut))} · ${millions(p.cout)}${prec[i] ? ` (${millions(prec[i].cout)} avant)` : ""}">
+      <div class="paire">${prec[i] ? `<div class="prec" style="height: ${h(prec[i].cout)}px"></div>` : ""}
+        <div class="actuelle" style="height: ${h(p.cout)}px">${valeurs && p.cout ? `<span>${nombre(p.cout / 1e6, 1)}</span>` : ""}</div></div>
+      <span class="axe">${valeurs || i % Math.ceil(serie.length / 12) === 0 ? esc(etiquette(p.debut)) : ""}</span>
+    </div>`)
     .join("")}</div>`;
 }
 
-// Coût par mois (par semaine sur 3 mois ou moins) : période précédente en gris à gauche de chaque barre
-function afficherCout(t) {
-  const serie = t.cout_serie, prec = t.cout_serie_precedente.slice(0, serie.length);
-  const mensuel = serie.length > 1 && serie.every((p) => p.debut.endsWith("-01"));
-  $("cout-total").innerHTML = `<span data-compte="${t.indicateurs.cout / 1e6}" data-dec="1" data-suffixe=" M">${millions(t.indicateurs.cout)}</span> <span style="font-size: 13px; font-weight: 500; color: var(--text-3)">FCFA · ${esc(t.periode.libelle)}</span>`;
-  $("cout-legende").innerHTML = `<li><span class="temoin" style="background: var(--orange)"></span>${esc(t.periode.libelle)}</li>` +
-    (prec.length ? `<li><span class="temoin" style="background: var(--barre-prec)"></span>${esc(t.periode.libelle_precedente)}</li>` : "");
-  if (!serie.length) { $("cout").innerHTML = '<p class="vide">Aucune panne sur la période.</p>'; return; }
-  const max = Math.max(1, ...serie.map((p) => p.cout), ...prec.map((p) => p.cout));
-  const pic = serie.reduce((iMax, p, i) => (p.cout > serie[iMax].cout ? i : iMax), 0);
-  const h = (v) => Math.round((v / max) * 150);
-  const etiquette = (iso) => new Date(iso).toLocaleDateString("fr-FR", mensuel ? { month: "short" } : { day: "2-digit", month: "2-digit" });
-  const valeurs = serie.length <= 13;
-  $("cout").innerHTML = `<div class="cout barres" style="--n: ${serie.length}" role="img" aria-label="Coût des pannes par ${mensuel ? "mois" : "semaine"}, pic à ${millions(serie[pic].cout)} FCFA">${serie
-    .map((p, i) => {
-      const avant = prec[i];
-      const bulle = `${etiquette(p.debut)} · ${millions(p.cout)}${avant ? ` (${millions(avant.cout)} avant)` : ""}`;
-      return `<div class="barre${i === pic ? " pic" : ""}" style="--h: ${Math.max(h(p.cout), avant ? h(avant.cout) : 0)}px; --i: ${i}" data-bulle="${esc(bulle)}">
-        ${valeurs ? `<span>${nombre(p.cout / 1e6, 1)}</span>` : ""}
-        <div class="paire">${avant ? `<div class="prec" style="height: ${h(avant.cout)}px"></div>` : ""}<div style="height: ${h(p.cout)}px"></div></div>
-      </div>`;
-    })
+// Plan de l'atelier : une case par machine, couleur et symbole du statut ; légende avec les effectifs
+function afficherPlan(etat) {
+  $("plan").innerHTML = `<div class="plan">${etat.machines
+    .map((m) => `<a href="/machines/${esc(m.id_machine)}" class="case statut-${esc(m.statut)}" title="M${esc(m.numero)} · ${esc(m.nom)} · ${esc(LIBELLES_STATUT[m.statut])}">${esc(m.numero)}</a>`)
     .join("")}</div>
-    <div class="cout-mois" style="--n: ${serie.length}">${serie.map((p, i) => `<span>${valeurs || i % Math.ceil(serie.length / 12) === 0 ? esc(etiquette(p.debut)) : ""}</span>`).join("")}</div>`;
-  compter($("cout-total"));
+    <ul class="etats" aria-label="Légende des états">${Object.entries(LIBELLES_STATUT)
+      .map(([s, l]) => `<li class="statut-${s}">${l} <b>${etat.comptes[s] ?? 0}</b></li>`)
+      .join("")}</ul>`;
 }
 
-let finDonnees = "";
-let enAlerte = null;
+// Semaine des données : jours (aujourd'hui en bleu, week-end en gris, un point par intervention) et ordres de la semaine
+function afficherSemaine(fin, machines) {
+  const aujourdhui = new Date(fin.slice(0, 10) + "T00:00");
+  const lundi = new Date(aujourdhui);
+  lundi.setDate(lundi.getDate() - ((lundi.getDay() + 6) % 7));
+  const jours = [...Array(7).keys()].map((k) => new Date(lundi.getFullYear(), lundi.getMonth(), lundi.getDate() + k));
+  const memeJour = (iso, j) => new Date(iso).toDateString() === j.toDateString();
+  const semaine = ordres.filter((o) => jours.some((j) => memeJour(o.creneau, j)));
+  const statutMachine = Object.fromEntries(machines.map((m) => [m.id_machine, m.statut]));
+  $("semaine-dates").textContent = `${jours[0].toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} – ${jours[6].toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}`;
+  const bandeau = jours.map((j, k) => {
+    const o = semaine.find((x) => memeJour(x.creneau, j));
+    const classes = [j.getTime() === aujourdhui.getTime() ? "aujourdhui" : "", k >= 5 ? "week-end" : ""].join(" ");
+    return `<div class="jour ${classes}"><span>${"LMMJVSD"[k]}</span><b>${j.getDate()}</b><i class="${o ? `point-${o.statut}` : ""}"></i></div>`;
+  });
+  const lignes = semaine.map((o) => `<li class="${o.statut === "cloture" ? "faite" : ""}">
+    <div class="quand"><b>${esc(jourCourt(o.creneau))}</b><span>${esc(heure(o.creneau))}</span></div>
+    <a class="tuile statut-${esc(statutMachine[o.id_machine] ?? "normal")}" href="/machines/${esc(o.id_machine)}">M${esc(o.numero)}</a>
+    <span class="quoi">${esc(o.cause_predite ?? "Contrôle")}</span>
+    <span class="pastille ${o.statut === "cloture" ? "verte" : "bleue"}">${o.statut === "cloture" ? "Fait" : "Planifié"}</span>
+  </li>`);
+  $("semaine").innerHTML = `<div class="bandeau">${bandeau.join("")}</div>${lignes.length
+    ? `<ul class="agenda">${lignes.join("")}</ul>`
+    : `<p class="vide">Aucune intervention cette semaine. <a href="/machines">Planifier depuis la machine la plus à risque</a>.</p>`}`;
+}
+
+let enAlerte = null, dateDonnees = "";
 const majSousTitre = () => {
   const attention = enAlerte == null ? "" : enAlerte ? `${enAlerte} machine${enAlerte > 1 ? "s demandent" : " demande"} votre attention` : "Aucune machine en alerte";
-  $("sous-titre").textContent = [attention, finDonnees && `données au ${dateHeure(finDonnees)}`].filter(Boolean).join(" · ") || "État des 50 machines et coût des pannes.";
+  $("sous-titre").textContent = [attention, dateDonnees && `données au ${dateDonnees}`].filter(Boolean).join(" · ");
 };
-
-// Pastille bleue sous la période choisie, qui glisse au changement
-const placerCurseur = pastille($("periodes"), '[aria-pressed="true"]');
 
 async function chargerPeriode(code) {
   document.querySelectorAll("#periodes button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.periode === code)));
-  placerCurseur();
   ["kpis", "causes", "cout"].forEach((id) => { $(id).innerHTML = squelette(id === "kpis" ? 110 : 200); });
   try {
     const t = await lire(`/parc?periode=${code}`);
@@ -160,26 +208,21 @@ async function chargerPeriode(code) {
 
 async function chargerEtat() {
   $("plan").innerHTML = squelette(300);
-  $("matrice").innerHTML = squelette(240);
+  $("semaine").innerHTML = squelette(300);
   try {
     const etat = await lire("/etat");
-    finDonnees = etat.fin_donnees;
     enAlerte = etat.machines.filter((m) => m.statut !== "normal").length;
+    dateDonnees = `${dateLongue(etat.fin_donnees)} · ${heure(etat.fin_donnees)}`;
     majSousTitre();
-    $("plan").innerHTML = `<div class="plan">${etat.machines
-      .map((m, i) => `<a href="/machines/${esc(m.id_machine)}" class="case statut-${esc(m.statut)}" style="--i: ${i}" aria-label="Machine ${esc(m.numero)}, ${esc(m.nom)}, ${esc(LIBELLES_STATUT[m.statut].toLowerCase())}" title="M${esc(m.numero)} · ${esc(m.nom)} · ${esc(LIBELLES_STATUT[m.statut])}">${esc(m.numero)}</a>`)
-      .join("")}</div>
-      <ul class="etats" aria-label="Légende des états">${Object.entries(LIBELLES_STATUT)
-        .map(([s, l], i) => `<li class="statut-${s}" style="--i: ${i}">${s === "normal" ? "" : `<span class="point" style="width: 7px; height: 7px; background: var(--${{ surveillance: "warn", panne_predite: "orange", en_panne: "danger" }[s]})" aria-hidden="true"></span>`}${l} <b>${etat.comptes[s] ?? 0}</b></li>`)
-        .join("")}</ul>`;
-    $("matrice").innerHTML = matrice(etat.machines, etat.seuil);
+    afficherPlan(etat);
+    afficherSemaine(etat.fin_donnees, etat.machines);
   } catch (e) {
     erreur($("plan"), e, chargerEtat);
-    $("matrice").innerHTML = "";
+    $("semaine").innerHTML = "";
   }
 }
 
-let periode = new URLSearchParams(window.location.search).get("periode") ?? "annee";
+let periode = new URLSearchParams(window.location.search).get("periode") ?? "30j";
 document.querySelectorAll("#periodes button").forEach((b) =>
   b.addEventListener("click", () => {
     periode = b.dataset.periode;
@@ -187,5 +230,6 @@ document.querySelectorAll("#periodes button").forEach((b) =>
     chargerPeriode(periode);
   }),
 );
+ordres = await lire("/interventions").catch(() => []);
 chargerPeriode(periode);
 chargerEtat();

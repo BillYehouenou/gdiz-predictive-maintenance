@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 
 from src import metier
-from src.metier import cout_heure_arret, cout_panne, lire_machines, sante, statut, zone
+from src.metier import cout_heure_arret, cout_panne, lire_machines, sante, statut, zone_vibration
 from src.simulation import GAMMES
 
 
@@ -30,7 +30,7 @@ def test_bornes_periode_precedente_de_meme_nature():
 
 def test_libelles_periodes_dates_par_les_donnees():
     libelles = metier.libelles_periodes(pd.Timestamp("2025-12-30 23:30"))
-    assert list(libelles.values()) == ["30j", "T4 2025", "S2 2025", "2025", "2024-2025"]
+    assert list(libelles.values()) == ["30 j", "T4 2025", "S2 2025", "2025", "2024-2025"]
     assert list(libelles) == list(metier.PERIODES)
 
 
@@ -47,13 +47,15 @@ def test_etat_parc(conn):
     machines = metier.etat_parc(conn, seuil=0.029)
     assert len(machines) == 50
     en_panne = [m for m in machines if m["statut"] == "en_panne"]
-    assert all(m["zone"] is None for m in en_panne)
+    assert all(m["etape"] for m in en_panne)
 
 
 def test_fiche_machine(conn):
     fiche = metier.fiche_machine(conn, "GDIZ_TEX_M_20", seuil=0.029)
     assert fiche["nom"] == "Cardeuse"
-    assert len(fiche["capteurs_30j"]) == 5
+    assert len(fiche["capteurs_30j"]) == 6
+    assert (fiche["etape"], fiche["machines_etape"]) == ("Préparation", 4)
+    assert fiche["zone_iso"] == zone_vibration(fiche["vibration"])
     assert metier.fiche_machine(conn, "INCONNUE", seuil=0.029) is None
 
 
@@ -79,19 +81,13 @@ def test_sante_et_statut():
     assert statut("normal", "panne") == "en_panne"
 
 
-@pytest.mark.parametrize(
-    "risque,crit,attendu",
-    [
-        (0.01, 10, None),
-        (0.03, 1.7, "surveiller"),
-        (0.03, 5, "planifier"),
-        (0.03, 10, "planifier"),
-        (0.3, 1.7, "agir"),
-        (0.3, 10, "agir"),
-    ],
-)
-def test_zone(risque, crit, attendu):
-    assert zone(risque, 0.029, crit) == attendu
+@pytest.mark.parametrize("vibration,attendu", [(0.8, "A"), (1.4, "B"), (2.79, "B"), (3.6, "C"), (4.5, "D"), (9.0, "D")])
+def test_zone_vibration_iso_20816(vibration, attendu):
+    assert zone_vibration(vibration) == attendu
+
+
+def test_libelle_date():
+    assert metier.libelle_date(pd.Timestamp("2025-12-30 23:30")) == "30 déc. 2025 · 23:30"
 
 
 def test_numero_machine():

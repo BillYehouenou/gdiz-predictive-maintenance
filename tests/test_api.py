@@ -94,15 +94,6 @@ def test_fiche_machine(client):
     assert client.get("/api/v1/machines/INCONNUE").status_code == 404
 
 
-def test_risque_machine(client):
-    r = client.get("/api/v1/machines/GDIZ_TEX_M_20/risque", params={"jours": 7})
-    assert r.status_code == 200
-    assert len(r.json()) == 7 * 12  # pas de 2 h
-    week_end = [p for p in r.json() if p["arret"]]
-    assert week_end and all(p["risque"] is None for p in week_end)
-    assert client.get("/api/v1/machines/INCONNUE/risque").status_code == 404
-
-
 def test_pages_servies(client):
     for chemin, script in [("/", "parc.js"), ("/machines/GDIZ_TEX_M_20", "machine.js")]:
         r = client.get(chemin)
@@ -118,7 +109,28 @@ def test_machines_redirige_vers_la_plus_a_risque(client):
 
 
 def test_fichiers_statiques(client):
-    for fichier in ["app.css", "commun.js", "graphiques.js", "parc.js", "machine.js", "logo.png"]:
+    for fichier in ["app.css", "commun.js", "parc.js", "machine.js", "interventions.js", "logo.png", "fonts/inter-latin.woff2"]:
         r = client.get(f"/static/{fichier}")
         assert r.status_code == 200
         assert r.headers["cache-control"] == "no-cache"
+
+
+def test_circuit_des_interventions(client, monkeypatch, tmp_path):
+    """Créneau proposé --> ordre planifié --> clôture : le résultat est gardé comme étiquette et valorisé."""
+    from src import interventions
+
+    monkeypatch.setattr(interventions, "CHEMIN_INTERVENTIONS", tmp_path / "interventions.duckdb")
+    creneau = client.get("/api/v1/machines/GDIZ_TEX_M_20/creneaux").json()[0]
+    assert creneau["conseille"]
+    ordre = client.post("/api/v1/interventions", json={"id_machine": "GDIZ_TEX_M_20", "creneau": creneau["debut"]})
+    assert ordre.status_code == 201
+    assert (
+        client.post("/api/v1/interventions", json={"id_machine": "GDIZ_TEX_M_20", "creneau": creneau["debut"]}).status_code == 409
+    )
+    cloture = {"resultat": "defaut_confirme", "cause_reelle": "OSF", "duree_h": 1.5, "commentaire": "Roulement remplacé"}
+    fin = client.post(f"/api/v1/interventions/{ordre.json()['id']}/cloture", json=cloture).json()
+    assert (fin["statut"], fin["numero"], fin["nom"]) == ("cloture", "20", "Cardeuse")
+    assert fin["gain_estime"] > 0
+    assert client.get("/api/v1/interventions", params={"statut": "planifie"}).json() == []
+    assert client.post("/api/v1/interventions/999/cloture", json=cloture).status_code == 404
+    assert client.get("/interventions").status_code == 200

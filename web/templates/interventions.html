@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block contenu %}
+<section class="titre-page">
+  <div>
+    <h1>Interventions</h1>
+    <p>Vous planifiez depuis la fiche machine et clôturez ici à partir du retour des techniciens.</p>
+  </div>
+  <a class="btn noir" href="/machines">
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    Nouvel ordre de travail
+  </a>
+</section>
+
+<div class="interventions">
+  <section class="carte liste-ot" aria-labelledby="t-ordres">
+    <div class="carte-tete"><h2 id="t-ordres">Ordres de travail</h2><span class="discret" id="nb-ordres"></span></div>
+    <label for="recherche" class="visuellement-cache">Rechercher</label>
+    <input id="recherche" class="champ texte" type="search" placeholder="Machine, n° d'OT…">
+    <div class="filtres" id="filtres" role="group" aria-label="Statut"></div>
+    <ul id="ordres" class="ordres"></ul>
+  </section>
+  <section class="carte" id="detail" aria-live="polite"></section>
+</div>
+{% endblock %}
+{% block scripts %}<script type="module" src="/static/interventions.js"></script>{% endblock %}

@@ -1,57 +1,44 @@
 {% extends "base.html" %}
 {% block contenu %}
-<section class="accueil">
+<section class="titre-page">
   <div>
     <h1>Bonjour, Bill</h1>
     <p id="sous-titre">État des 50 machines et coût des pannes.</p>
   </div>
   <div class="actions">
-    <div class="pilules" role="group" aria-label="Période des indicateurs" id="periodes">
+    <div class="pilules petites" role="group" aria-label="Période des indicateurs" id="periodes">
       {% for code, libelle in periodes.items() %}<button type="button" data-periode="{{ code }}">{{ libelle }}</button>{% endfor %}
     </div>
-    <button type="button" class="btn" data-export="parc">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7 8l5-5 5 5M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>
-      Exporter le rapport
-    </button>
+    <button type="button" class="btn" data-export="parc">{% include "icone_export.html" %}Exporter le rapport</button>
   </div>
 </section>
 
 <section class="kpis" id="kpis" aria-label="Indicateurs de la période"></section>
 
-<div class="grille">
-  <section class="carte" aria-labelledby="t-plan" style="padding: 20px 24px; gap: 18px">
-    <div class="carte-tete">
-      <h2 id="t-plan">Plan de l'atelier</h2>
-      <span class="discret">État actuel</span>
-    </div>
-    <div id="plan" style="display: flex; flex-direction: column; gap: 18px"></div>
+<div class="rangee">
+  <section class="carte" aria-labelledby="t-plan">
+    <div class="carte-tete"><h2 id="t-plan">Plan de l'atelier</h2><span class="discret">État au {{ date_donnees }}</span></div>
+    <div id="plan"></div>
   </section>
-
-  <section class="carte" aria-labelledby="t-matrice" style="gap: 10px">
-    <div class="carte-tete">
-      <h2 id="t-matrice">Risque × criticité</h2>
-      <span class="discret">Risque à 5 jours</span>
-    </div>
-    <div class="defile" id="matrice" style="flex: 1; display: flex; flex-direction: column; justify-content: center"></div>
+  <section class="carte" aria-labelledby="t-semaine">
+    <div class="carte-tete"><h2 id="t-semaine">Cette semaine</h2><span class="discret" id="semaine-dates"></span></div>
+    <div id="semaine"></div>
   </section>
 </div>
 
-<section class="carte" aria-labelledby="t-causes" style="gap: 16px">
-  <div class="carte-tete">
-    <div><h2 id="t-causes">Pannes par gamme et par cause</h2><span class="discret" id="causes-sous-titre"></span></div>
-    <ul class="legende" id="causes-legende" aria-label="Légende des causes"></ul>
-  </div>
-  <div class="defile" id="causes"></div>
-</section>
-
-<section class="carte" aria-labelledby="t-cout">
-  <div class="carte-tete" style="align-items: flex-start">
-    <div><h2 id="t-cout">Coût des pannes</h2><p class="grand" id="cout-total" style="margin-top: 4px"></p></div>
-    <ul class="legende" id="cout-legende" aria-label="Légende"></ul>
-  </div>
-  <div class="defile" id="cout"></div>
-</section>
-
-<dialog class="detail" id="detail" aria-labelledby="detail-titre"></dialog>
+<div class="rangee">
+  <section class="carte" aria-labelledby="t-causes">
+    <div class="carte-tete"><div><h2 id="t-causes">Pannes par gamme et par cause</h2><span class="discret" id="causes-sous-titre"></span></div></div>
+    <div id="causes"></div>
+  </section>
+  <section class="carte" aria-labelledby="t-cout">
+    <div class="carte-tete haut">
+      <div><h2 id="t-cout">Coût des pannes</h2><div id="cout-total"></div></div>
+      <ul class="legende" id="cout-legende" aria-label="Légende"></ul>
+    </div>
+    <div id="cout"></div>
+    <p class="discret">Par période, en millions de FCFA : pièces, production perdue, technicien et tissu rebuté.</p>
+  </section>
+</div>
 {% endblock %}
 {% block scripts %}<script type="module" src="/static/parc.js"></script>{% endblock %}
