@@ -19,7 +19,9 @@ PREFIXE_MACHINE = "GDIZ_TEX_M_"
 TAUX_TECHNICIEN, COUT_MATIERE = 3_250, 800  # FCFA par heure, par mètre de tissu
 # Valeur du modèle : une panne annoncée devient un arrêt planifié court, sans rebut ; une alerte coûte une inspection
 DUREE_INTERVENTION_PLANIFIEE_H, COUT_INSPECTION = 2.0, TAUX_TECHNICIEN  # une heure de technicien, machine en marche
-DUREE_REPARATION_TYPIQUE_H = 3.0  # médiane des réparations simulées : valeur d'une panne évitée, dont on ignore la durée
+DUREE_REPARATION_TYPIQUE_H = (
+    3.0  # médiane des réparations simulées : valeur d'une panne évitée, dont on ignore la durée
+)
 
 CodePeriode = Literal["30j", "t4", "s2", "annee", "tout"]
 PERIODES = get_args(CodePeriode)
@@ -56,7 +58,7 @@ def cout_heure_arret(machine: dict) -> float:
 
 
 def duree_facturee_h(duree_reparation_h: float) -> float:
-    """Durée de réparation comptée dans le coût : au moins un pas (une panne en toute fin de données a une durée nulle)."""
+    """Durée comptée dans le coût : au moins un pas (une panne en toute fin de données a une durée nulle)."""
     return max(duree_reparation_h, PAS / pd.Timedelta("1h"))
 
 
@@ -66,7 +68,7 @@ def cout_panne(machine: dict, duree_h: float) -> float:
 
 
 def gain_panne_evitee(machine: dict, duree_h: float) -> float:
-    """Coût de la panne subie moins celui de l'intervention planifiée qui la remplace (pièces payées dans les deux cas)."""
+    """Coût de la panne subie moins celui de l'intervention planifiée qui la remplace (pièces payées les deux fois)."""
     planifiee = machine["cout_pieces"] + cout_heure_arret(machine) * DUREE_INTERVENTION_PLANIFIEE_H
     return cout_panne(machine, duree_h) - planifiee
 
@@ -77,7 +79,11 @@ def sante(risque: float) -> int:
 
 def statut(niveau: str, etat: str) -> str:
     """Statut affiché : une machine en réparation est en panne, quel que soit son risque."""
-    return "en_panne" if etat == "panne" else {"eleve": "panne_predite", "surveillance": "surveillance"}.get(niveau, "normal")
+    return (
+        "en_panne"
+        if etat == "panne"
+        else {"eleve": "panne_predite", "surveillance": "surveillance"}.get(niveau, "normal")
+    )
 
 
 # Règle ISO 20816-3, groupe 2 (15 à 300 kW), fixation rigide : bornes des zones A/B, B/C et C/D en mm/s RMS
@@ -118,7 +124,7 @@ def libelles_periodes(fin: pd.Timestamp) -> dict[str, str]:
 
 
 def bornes_periode(code: str, fin: pd.Timestamp, debut_donnees: pd.Timestamp | None = None) -> dict:
-    """Début et fin (exclue) de la période, et de la période précédente de même nature ; « tout » part du premier relevé."""
+    """Début et fin (exclue) de la période et de la précédente de même nature ; « tout » part du premier relevé."""
     fin_excl, a = fin.normalize() + timedelta(days=1), fin.year
     if code == "tout":
         debut = debut_donnees if debut_donnees is not None else pd.Timestamp(a - 1, 1, 1)
@@ -145,7 +151,8 @@ def evenements(conn: duckdb.DuckDBPyConnection, debut, fin, id_machine: str | No
     """Une ligne par panne : machine, gamme, date, cause, durée réelle de réparation (h), coût (FCFA)."""
     filtre = "AND id_machine = ?" if id_machine else ""
     df = conn.execute(
-        f"""SELECT id_machine, type_machine AS gamme, timestamp AS date, mode_panne AS cause, duree_reparation_h AS duree_h
+        f"""SELECT id_machine, type_machine AS gamme, timestamp AS date, mode_panne AS cause,
+                   duree_reparation_h AS duree_h
             FROM {TABLE} WHERE panne = 1 AND timestamp >= ? AND timestamp < ? {filtre}
             ORDER BY date, id_machine""",
         [debut, fin] + ([id_machine] if id_machine else []),
@@ -190,7 +197,9 @@ def tableau_parc(conn: duckdb.DuckDBPyConnection, code: str) -> dict:
     prec = b["precedente"]
     ev = evenements(conn, b["debut"], b["fin"])
     ev_prec = evenements(conn, prec["debut"], prec["fin"]) if prec else None
-    periode_serie = "W" if (b["fin"] - max(b["debut"], debut_donnees)).days <= 92 else "M"  # hebdomadaire sur 3 mois ou moins
+    periode_serie = (
+        "W" if (b["fin"] - max(b["debut"], debut_donnees)).days <= 92 else "M"
+    )  # hebdomadaire sur 3 mois ou moins
 
     def serie(evts: pd.DataFrame, debut, fin) -> list[dict]:
         index = pd.period_range(debut, fin - timedelta(days=1), freq=periode_serie)
@@ -250,7 +259,9 @@ def etat_parc(conn: duckdb.DuckDBPyConnection, seuil: float, id_machine: str | N
 def limites_capteurs() -> dict[str, float]:
     """99e centile du parc sur la période d'entraînement : repère « au-dessus de la normale » de chaque capteur."""
     with connexion() as conn:
-        colonnes = ", ".join(f"QUANTILE_CONT({c}, {0.01 if s == 'min' else 0.99})" for c, (_, _, s) in CAPTEURS_FICHE.items())
+        colonnes = ", ".join(
+            f"QUANTILE_CONT({c}, {0.01 if s == 'min' else 0.99})" for c, (_, _, s) in CAPTEURS_FICHE.items()
+        )
         valeurs = _ligne(conn, f"SELECT {colonnes} FROM {TABLE} WHERE timestamp < ?", [DATE_TEST])
     return {c: round(float(v), 1) for c, v in zip(CAPTEURS_FICHE, valeurs)}
 
@@ -267,7 +278,9 @@ def fiche_machine(conn: duckdb.DuckDBPyConnection, id_machine: str, seuil: float
     debut_30j = fin_excl - timedelta(days=30)
     agregats = ", ".join(f"{s.upper()}({c})" for c, (_, _, s) in CAPTEURS_FICHE.items())
     valeurs = _ligne(
-        conn, f"SELECT {agregats}, SUM(panne) FROM {TABLE} WHERE id_machine = ? AND timestamp >= ?", [id_machine, debut_30j]
+        conn,
+        f"SELECT {agregats}, SUM(panne) FROM {TABLE} WHERE id_machine = ? AND timestamp >= ?",
+        [id_machine, debut_30j],
     )
     limites = limites_capteurs()
     capteurs = []
@@ -286,7 +299,8 @@ def fiche_machine(conn: duckdb.DuckDBPyConnection, id_machine: str, seuil: float
         )
     vibration = _ligne(  # dernier relevé en marche, pour la règle ISO 20816-3
         conn,
-        f"SELECT arg_max(vibration, timestamp) FROM {TABLE} WHERE id_machine = ? AND etat = 'marche' AND vibration IS NOT NULL",
+        f"""SELECT arg_max(vibration, timestamp) FROM {TABLE}
+            WHERE id_machine = ? AND etat = 'marche' AND vibration IS NOT NULL""",
         [id_machine],
     )[0]
     machines = lire_machines(conn)
@@ -306,13 +320,21 @@ def fiche_machine(conn: duckdb.DuckDBPyConnection, id_machine: str, seuil: float
 # Libellés lisibles des features du modèle (ex. vibration_max_24h -> « Vibration max 24 h », mm/s)
 _MESURES = {
     "heures_depuis_changement_outil": ("Heures d'outil", "h"),
-    "heures_depuis_maintenance": ("Depuis la dernière intervention", "h"), "vibration": ("Vibration", "mm/s"),
-    "temperature_process": ("Temp. process", "°C"), "ecart_thermique": ("Écart thermique", "°C"),
-    "couple": ("Couple", "Nm"), "concentration_poussiere": ("Poussière", "µg/m³"), "niveau_tension": ("Tension", "V"),
-    "humidite": ("Humidité", "%"), "temperature_ambiante": ("Temp. atelier", "°C"), "vitesse_rotation": ("Vitesse", "tr/min"),
-    "niveau_activite": ("Charge de production", ""), "precipitation_mm": ("Pluie", "mm"), "indicateur_coupure": ("Délestage", ""),
+    "heures_depuis_maintenance": ("Depuis la dernière intervention", "h"),
+    "vibration": ("Vibration", "mm/s"),
+    "temperature_process": ("Temp. process", "°C"),
+    "ecart_thermique": ("Écart thermique", "°C"),
+    "couple": ("Couple", "Nm"),
+    "concentration_poussiere": ("Poussière", "µg/m³"),
+    "niveau_tension": ("Tension", "V"),
+    "humidite": ("Humidité", "%"),
+    "temperature_ambiante": ("Temp. atelier", "°C"),
+    "vitesse_rotation": ("Vitesse", "tr/min"),
+    "niveau_activite": ("Charge de production", ""),
+    "precipitation_mm": ("Pluie", "mm"),
+    "indicateur_coupure": ("Délestage", ""),
     "type_machine": ("Gamme", ""),
-}  # fmt: skip
+}
 _SUFFIXES = {
     "_moyenne_24h": " moy. 24 h",
     "_max_24h": " max 24 h",

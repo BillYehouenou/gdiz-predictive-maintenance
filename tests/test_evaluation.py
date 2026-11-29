@@ -54,7 +54,7 @@ def test_metriques_evenementielles_attrape_panne_avec_episode_precedent():
 
 
 def test_metriques_evenementielles_alerte_longue_dans_lhorizon_entierement_utile():
-    """Alerte continue sur tout l'horizon, redécoupée : aucune tranche n'est fausse et le préavis part de la première."""
+    """Alerte continue sur tout l'horizon, redécoupée : aucune tranche fausse, préavis compté depuis la première."""
     n = 30
     df = _creer_df_machine_unique(n, index_panne=25)
     probas = np.zeros(n)

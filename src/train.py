@@ -32,13 +32,19 @@ logger = logging.getLogger(__name__)
 
 # Arbres petits, feuilles d'au moins 1 000 relevés et peu d'arbres : les relevés d'une même machine se ressemblent d'un
 # pas à l'autre, un modèle plus libre apprend le train par cœur (la perte en validation remonte dès 50 arbres)
-HYPERPARAMETRES_LIGHTGBM: dict[str, Any] = {"n_estimators": 80, "learning_rate": 0.1, "num_leaves": 7, "min_child_samples": 1000,
-                            "reg_alpha": 0.3, "reg_lambda": 5.0}  # fmt: skip
+HYPERPARAMETRES_LIGHTGBM: dict[str, Any] = {
+    "n_estimators": 80,
+    "learning_rate": 0.1,
+    "num_leaves": 7,
+    "min_child_samples": 1000,
+    "reg_alpha": 0.3,
+    "reg_lambda": 5.0,
+}
 METRIQUE_PROMOTION = "gain_net_validation"  # décidée sur la validation : le test ne sert qu'au rapport
 
 
 class LGBMLogOdds(LGBMClassifier):
-    """LightGBM qui expose ses log-odds : la calibration sigmoïde s'ajuste sur un score non borné, donc sans plancher."""
+    """LightGBM qui expose ses log-odds : la calibration sigmoïde s'ajuste sur un score non borné, sans plancher."""
 
     def decision_function(self, X):
         return self.predict(X, raw_score=True)
@@ -59,7 +65,11 @@ def entrainer(df: pd.DataFrame, machines: dict[str, dict]) -> tuple[CalibratedCl
     )
     probas_validation = calibre.predict_proba(preparer_X(validation))[:, 1]
     seuil, evenements_validation = trouver_seuil_pour_budget_fa(
-        validation, probas_validation, grille_seuils(probas_validation), PAS_HORIZON, BUDGET_FAUSSES_ALERTES_PAR_MACHINE_JOUR
+        validation,
+        probas_validation,
+        grille_seuils(probas_validation),
+        PAS_HORIZON,
+        BUDGET_FAUSSES_ALERTES_PAR_MACHINE_JOUR,
     )
 
     probas = calibre.predict_proba(preparer_X(test))[:, 1]
@@ -113,13 +123,19 @@ def main():
         machines = lire_machines(conn)
     calibre, seuil, metriques = entrainer(charger(), machines)
     with mlflow.start_run(run_name="lightgbm_entrainement"):
-        mlflow.log_params({
-            "modele": "lightgbm", **HYPERPARAMETRES_LIGHTGBM,
-            "seuil_optimal": seuil,  # valeur exacte : relue par l'API avec le modèle
-            "budget_fa_machine_jour": BUDGET_FAUSSES_ALERTES_PAR_MACHINE_JOUR, "cout_inspection_fcfa": COUT_INSPECTION,
-            "duree_intervention_planifiee_h": DUREE_INTERVENTION_PLANIFIEE_H, "horizon_heures": HORIZON / pd.Timedelta("1h"),
-            "date_validation": str(DATE_VALIDATION.date()), "date_test": str(DATE_TEST.date()),
-        })  # fmt: skip
+        mlflow.log_params(
+            {
+                "modele": "lightgbm",
+                **HYPERPARAMETRES_LIGHTGBM,
+                "seuil_optimal": seuil,  # valeur exacte : relue par l'API avec le modèle
+                "budget_fa_machine_jour": BUDGET_FAUSSES_ALERTES_PAR_MACHINE_JOUR,
+                "cout_inspection_fcfa": COUT_INSPECTION,
+                "duree_intervention_planifiee_h": DUREE_INTERVENTION_PLANIFIEE_H,
+                "horizon_heures": HORIZON / pd.Timedelta("1h"),
+                "date_validation": str(DATE_VALIDATION.date()),
+                "date_test": str(DATE_TEST.date()),
+            }
+        )
         mlflow.log_metrics(metriques)
         info = mlflow.sklearn.log_model(sk_model=calibre, name="modele", registered_model_name=NOM_MODELE)
     promouvoir_si_meilleur(mlflow.MlflowClient(), info.registered_model_version, metriques[METRIQUE_PROMOTION])

@@ -109,7 +109,15 @@ def test_machines_redirige_vers_la_plus_a_risque(client):
 
 
 def test_fichiers_statiques(client):
-    for fichier in ["app.css", "commun.js", "parc.js", "machine.js", "interventions.js", "logo.png", "fonts/inter-latin.woff2"]:
+    for fichier in [
+        "app.css",
+        "commun.js",
+        "parc.js",
+        "machine.js",
+        "interventions.js",
+        "logo.png",
+        "fonts/inter-latin.woff2",
+    ]:
         r = client.get(f"/static/{fichier}")
         assert r.status_code == 200
         assert r.headers["cache-control"] == "no-cache"
@@ -125,9 +133,17 @@ def test_circuit_des_interventions(client, monkeypatch, tmp_path):
     ordre = client.post("/api/v1/interventions", json={"id_machine": "GDIZ_TEX_M_20", "creneau": creneau["debut"]})
     assert ordre.status_code == 201
     assert (
-        client.post("/api/v1/interventions", json={"id_machine": "GDIZ_TEX_M_20", "creneau": creneau["debut"]}).status_code == 409
+        client.post(
+            "/api/v1/interventions", json={"id_machine": "GDIZ_TEX_M_20", "creneau": creneau["debut"]}
+        ).status_code
+        == 409
     )
-    cloture = {"resultat": "defaut_confirme", "cause_reelle": "OSF", "duree_h": 1.5, "commentaire": "Roulement remplacé"}
+    cloture = {
+        "resultat": "defaut_confirme",
+        "cause_reelle": "OSF",
+        "duree_h": 1.5,
+        "commentaire": "Roulement remplacé",
+    }
     fin = client.post(f"/api/v1/interventions/{ordre.json()['id']}/cloture", json=cloture).json()
     assert (fin["statut"], fin["numero"], fin["nom"]) == ("cloture", "20", "Cardeuse")
     assert fin["gain_estime"] > 0

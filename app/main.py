@@ -56,7 +56,7 @@ router = APIRouter(prefix="/api/v1")
 
 
 class FichiersStatiques(StaticFiles):
-    """Le navigateur revalide chaque fichier (ETag) : une mise à jour n'est jamais mêlée à d'anciens scripts en cache."""
+    """Le navigateur revalide chaque fichier (ETag) : jamais d'anciens scripts mêlés à une mise à jour."""
 
     def file_response(self, *args, **kwargs):
         reponse = super().file_response(*args, **kwargs)
@@ -107,7 +107,9 @@ def _predire(releves: list[dict]) -> list[dict]:
             courant = pd.DataFrame([{**releve, "timestamp": horodatage}])
             serie = pd.concat([historique, courant], ignore_index=True) if not historique.empty else courant
             series.append(serie.assign(id_machine=f"{k:06d}"))  # une série par relevé, dans l'ordre du lot
-        resultats = _predicteur().predire(calculer_features(pd.concat(series, ignore_index=True)).groupby("id_machine").tail(1))
+        resultats = _predicteur().predire(
+            calculer_features(pd.concat(series, ignore_index=True)).groupby("id_machine").tail(1)
+        )
         return [{"prediction": int(p), "probabilite_panne": round(float(r), 4)} for p, r in resultats.to_numpy()]
     except HTTPException:
         raise

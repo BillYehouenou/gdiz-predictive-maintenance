@@ -59,12 +59,16 @@ def test_signaler_anomalies_compte_sans_bloquer():
 def _serie_bruitee(n: int = 200) -> pd.DataFrame:
     rng = np.random.default_rng(0)
     return serie_machine(
-        "M", n=n, vibration=rng.normal(1.5, 0.3, n), temperature_process=rng.normal(58, 2, n), couple=rng.normal(30, 3, n)
+        "M",
+        n=n,
+        vibration=rng.normal(1.5, 0.3, n),
+        temperature_process=rng.normal(58, 2, n),
+        couple=rng.normal(30, 3, n),
     )
 
 
 def test_inference_sur_24h_identique_a_lentrainement():
-    """L'API ne dispose que des dernières 24h : la dernière ligne doit être identique au calcul sur la série complète."""
+    """L'API ne dispose que des dernières 24 h : la dernière ligne est identique au calcul sur la série complète."""
     serie = _serie_bruitee()
     complet = calculer_features(serie).iloc[-1][FEATURES]
     fenetre = calculer_features(serie.tail(LIGNES_HISTORIQUE + 1)).iloc[-1][FEATURES]

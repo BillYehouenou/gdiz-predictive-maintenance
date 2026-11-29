@@ -16,12 +16,26 @@ from src.simulation import DATE_DEBUT
 logger = logging.getLogger(__name__)
 
 # Mesures brutes vues par le modèle (capteurs + compteurs GMAO) et features glissantes sur 24 h et 4 h
-FEATURES_BRUTES = ["type_machine", "temperature_ambiante", "temperature_process", "vitesse_rotation", "couple",
-                   "niveau_activite", "vibration", "humidite", "concentration_poussiere", "precipitation_mm",
-                   "indicateur_coupure", "niveau_tension", "heures_depuis_changement_outil",
-                   "heures_depuis_maintenance"]  # fmt: skip
+FEATURES_BRUTES = [
+    "type_machine",
+    "temperature_ambiante",
+    "temperature_process",
+    "vitesse_rotation",
+    "couple",
+    "niveau_activite",
+    "vibration",
+    "humidite",
+    "concentration_poussiere",
+    "precipitation_mm",
+    "indicateur_coupure",
+    "niveau_tension",
+    "heures_depuis_changement_outil",
+    "heures_depuis_maintenance",
+]
 CAPTEURS = ["vibration", "temperature_process", "ecart_thermique", "couple", "concentration_poussiere"]
-FEATURES_GLISSANTES = [f"{c}_{stat}" for c in CAPTEURS for stat in ("moyenne_24h", "max_24h", "ecart_type_24h", "hausse_4h")]
+FEATURES_GLISSANTES = [
+    f"{c}_{stat}" for c in CAPTEURS for stat in ("moyenne_24h", "max_24h", "ecart_type_24h", "hausse_4h")
+]
 FEATURES = FEATURES_BRUTES + ["ecart_thermique"] + FEATURES_GLISSANTES
 TYPES_MACHINE = ["L", "M", "H"]
 HISTORIQUE = pd.Timedelta("24h")  # plus longue fenêtre : historique à fournir pour prédire un point
@@ -37,10 +51,20 @@ PLIS = list(zip(TRIMESTRES[1:4], TRIMESTRES[2:5]))
 # Une machine sur cinq n'est vue qu'au test : mesure la généralisation à une machine neuve
 MACHINES_RESERVEES = [f"GDIZ_TEX_M_{i:02d}" for i in range(5, 51, 5)]
 # Bornes physiques larges : une valeur hors bornes est signalée, jamais bloquante
-BORNES = {"temperature_process": (-50, 200), "temperature_ambiante": (-20, 60), "vitesse_rotation": (-1000, 5000),
-          "couple": (-100, 500), "vibration": (-10, 50), "humidite": (-20, 150), "concentration_poussiere": (-100, 2000),
-          "precipitation_mm": (0, 200), "niveau_tension": (0, 400), "niveau_activite": (-0.5, 1.5),
-          "heures_depuis_changement_outil": (0, 50_000), "heures_depuis_maintenance": (0, 50_000)}  # fmt: skip
+BORNES = {
+    "temperature_process": (-50, 200),
+    "temperature_ambiante": (-20, 60),
+    "vitesse_rotation": (-1000, 5000),
+    "couple": (-100, 500),
+    "vibration": (-10, 50),
+    "humidite": (-20, 150),
+    "concentration_poussiere": (-100, 2000),
+    "precipitation_mm": (0, 200),
+    "niveau_tension": (0, 400),
+    "niveau_activite": (-0.5, 1.5),
+    "heures_depuis_changement_outil": (0, 50_000),
+    "heures_depuis_maintenance": (0, 50_000),
+}
 
 
 def calculer_features(df: pd.DataFrame) -> pd.DataFrame:
@@ -77,7 +101,9 @@ def derniere_date(chemin: pathlib.Path = CHEMIN_DB) -> pd.Timestamp:
         return pd.Timestamp(conn.execute(f"SELECT MAX(timestamp) FROM {TABLE}").fetchone()[0])  # type: ignore[index]
 
 
-def charger(chemin: pathlib.Path = CHEMIN_DB, fenetres: list[tuple[pd.Timestamp, pd.Timestamp]] | None = None) -> pd.DataFrame:
+def charger(
+    chemin: pathlib.Path = CHEMIN_DB, fenetres: list[tuple[pd.Timestamp, pd.Timestamp]] | None = None
+) -> pd.DataFrame:
     """
     Télémétrie, features glissantes et cible calculées : tout l'historique, ou seulement les fenêtres ]début, fin]
     demandées, précédées chacune des 24 h dont leurs features ont besoin.
@@ -104,7 +130,9 @@ def signaler_anomalies(df: pd.DataFrame) -> dict[str, int]:
     return anomalies
 
 
-def calculer_cible(df: pd.DataFrame, horizon: pd.Timedelta = HORIZON, modes: tuple = MODES_PANNE_PREDICTIBLES) -> np.ndarray:
+def calculer_cible(
+    df: pd.DataFrame, horizon: pd.Timedelta = HORIZON, modes: tuple = MODES_PANNE_PREDICTIBLES
+) -> np.ndarray:
     """1 si une panne prévisible survient sur la machine dans l'horizon [t, t + horizon[, sinon 0."""
     cible = np.zeros(len(df), dtype=int)
     est_panne = ((df["panne"] == 1) & df["mode_panne"].isin(modes)).to_numpy()

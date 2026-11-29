@@ -65,7 +65,9 @@ def creneaux(maintenant: pd.Timestamp, pris: list[pd.Timestamp] | tuple = ()) ->
 def lister(conn: duckdb.DuckDBPyConnection, statut: str | None = None, id_machine: str | None = None) -> list[dict]:
     filtres = {"statut": statut, "id_machine": id_machine}
     where = " AND ".join(f"{k} = ?" for k, v in filtres.items() if v) or "TRUE"
-    df = conn.execute(f"SELECT * FROM ordres_travail WHERE {where} ORDER BY creneau, id", [v for v in filtres.values() if v])
+    df = conn.execute(
+        f"SELECT * FROM ordres_travail WHERE {where} ORDER BY creneau, id", [v for v in filtres.values() if v]
+    )
     return df.fetchdf().astype(object).where(lambda d: d.notna(), None).to_dict("records")
 
 
@@ -88,7 +90,9 @@ def creer(conn, id_machine: str, creneau: pd.Timestamp, maintenant: pd.Timestamp
     return lire(conn, id_ordre)
 
 
-def cloturer(conn, id_ordre: int, resultat: Resultat, cause_reelle: str | None, duree_h: float, commentaire: str) -> dict:
+def cloturer(
+    conn, id_ordre: int, resultat: Resultat, cause_reelle: str | None, duree_h: float, commentaire: str
+) -> dict:
     """Compte rendu du technicien : l'étiquette réelle de l'alerte qui a déclenché l'ordre."""
     if lire(conn, id_ordre)["statut"] == "cloture":
         raise ErreurIntervention(f"Ordre de travail déjà clôturé : {id_ordre}")

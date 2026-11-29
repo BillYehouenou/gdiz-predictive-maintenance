@@ -22,7 +22,13 @@ FAMILLES_FEATURES: dict[str, list[str]] = {
     "Usure et entretien": ["heures_depuis_changement_outil", "heures_depuis_maintenance"],
     "Surchauffe": ["temperature_process", "ecart_thermique"],
     "Surcharge mécanique": ["couple", "vibration"],
-    "Environnement / réseau": ["concentration_poussiere", "niveau_tension", "indicateur_coupure", "humidite", "precipitation_mm"],
+    "Environnement / réseau": [
+        "concentration_poussiere",
+        "niveau_tension",
+        "indicateur_coupure",
+        "humidite",
+        "precipitation_mm",
+    ],
 }
 
 
@@ -35,7 +41,9 @@ class Predicteur:
             client = mlflow.MlflowClient()
             version = client.get_model_version_by_alias(NOM_MODELE, ALIAS_CHAMPION)
         except Exception as e:
-            raise RuntimeError(f"Aucun @{ALIAS_CHAMPION} dans le registre MLflow ({URI_MLFLOW}) : lancer `make train`.") from e
+            raise RuntimeError(
+                f"Aucun @{ALIAS_CHAMPION} dans le registre MLflow ({URI_MLFLOW}) : lancer `make train`."
+            ) from e
         self.nom_modele, self.version = NOM_MODELE, str(version.version)
         self.modele = mlflow.sklearn.load_model(f"models:/{NOM_MODELE}@{ALIAS_CHAMPION}")
         self.seuil = float(client.get_run(str(version.run_id)).data.params["seuil_optimal"])
@@ -52,7 +60,12 @@ def _valeur(v):
 
 def famille_de(feature: str) -> str | None:
     return next(
-        (f for f, mesures in FAMILLES_FEATURES.items() if any(feature == m or feature.startswith(f"{m}_") for m in mesures)), None
+        (
+            f
+            for f, mesures in FAMILLES_FEATURES.items()
+            if any(feature == m or feature.startswith(f"{m}_") for m in mesures)
+        ),
+        None,
     )
 
 
@@ -62,11 +75,11 @@ class ExplicateurCause:
         self._lgbm = modele_calibre.estimator.estimator
 
     def _contributions(self, X: pd.DataFrame) -> np.ndarray:
-        """Valeurs SHAP exactes (TreeSHAP intégré à LightGBM), en log-odds ; la dernière colonne, valeur de base, est ôtée."""
+        """Valeurs SHAP exactes (TreeSHAP de LightGBM), en log-odds ; la dernière colonne, valeur de base, est ôtée."""
         return self._lgbm.predict(X, pred_contrib=True)[:, :-1]
 
     def cause_probable(self, df: pd.DataFrame) -> list[dict]:
-        """Par ligne, la famille dont les contributions vers la panne sont les plus fortes (les autres ne comptent pas)."""
+        """Par ligne, la famille dont les contributions vers la panne sont les plus fortes (seules elles comptent)."""
         X = preparer_X(df)
         familles = [famille_de(col) for col in X.columns]
         resultats = []
@@ -76,16 +89,29 @@ class ExplicateurCause:
                 if famille:
                     scores[famille] += max(0.0, float(valeur))
             principale, score = max(scores.items(), key=lambda kv: kv[1])
-            resultats.append({"cause_principale": principale if score > 0 else "Aucun signal dominant", "score": round(score, 4),
-                              "detail": {f: round(s, 4) for f, s in scores.items()}})  # fmt: skip
+            resultats.append(
+                {
+                    "cause_principale": principale if score > 0 else "Aucun signal dominant",
+                    "score": round(score, 4),
+                    "detail": {f: round(s, 4) for f, s in scores.items()},
+                }
+            )
         return resultats
 
     def contributions(self, ligne: pd.DataFrame, n: int = 4) -> list[dict]:
         """Les n features qui poussent le plus vers la panne sur une ligne : nom, famille, valeur, contribution."""
         X = preparer_X(ligne)
         top = sorted(zip(X.columns, self._contributions(X)[0]), key=lambda kv: kv[1], reverse=True)[:n]
-        return [{"feature": f, "famille": famille_de(f), "valeur": _valeur(X.iloc[0][f]), "contribution": round(float(v), 3)}
-                for f, v in top if v > 0]  # fmt: skip
+        return [
+            {
+                "feature": f,
+                "famille": famille_de(f),
+                "valeur": _valeur(X.iloc[0][f]),
+                "contribution": round(float(v), 3),
+            }
+            for f, v in top
+            if v > 0
+        ]
 
 
 def niveaux(probas: np.ndarray, seuil: float) -> np.ndarray:
@@ -94,7 +120,7 @@ def niveaux(probas: np.ndarray, seuil: float) -> np.ndarray:
 
 
 def scorer(df: pd.DataFrame, predicteur: Predicteur, explicateur: ExplicateurCause) -> pd.DataFrame:
-    """df : features calculées, trié par (id_machine, timestamp). Cause probable sur le dernier relevé des machines en alerte."""
+    """df : features calculées, trié par (id_machine, timestamp). Cause sur le dernier relevé des machines en alerte."""
     probas = predicteur.predire(df)["probabilite_panne"].to_numpy()
     predictions = df[["id_machine", "timestamp"]].assign(
         probabilite_panne=probas, niveau=niveaux(probas, predicteur.seuil), cause_principale=None

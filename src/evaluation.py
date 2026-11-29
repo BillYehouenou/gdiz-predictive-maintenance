@@ -14,14 +14,18 @@ from src.metier import COUT_INSPECTION, duree_facturee_h, gain_panne_evitee
 BUDGET_FAUSSES_ALERTES_PAR_MACHINE_JOUR = 0.2  # dérangements inutiles acceptés par l'équipe de maintenance
 PAS_HORIZON = int(HORIZON / PAS)
 PREAVIS_UTILE_H = 4.0  # en dessous, la panne est annoncée trop tard pour planifier quoi que ce soit
-PAS_MAX_EPISODE_DEFAUT = 48  # une alerte de plus de 24 h compte pour plusieurs épisodes : sinon, alerter tout le temps paierait
+PAS_MAX_EPISODE_DEFAUT = (
+    48  # une alerte de plus de 24 h compte pour plusieurs épisodes : sinon, alerter tout le temps paierait
+)
 
 
 def _ratio(a: float, b: float) -> float:
     return a / b if b else 0.0
 
 
-def _episodes_alerte(alertes: np.ndarray, pas_max_episode: int | None = PAS_MAX_EPISODE_DEFAUT) -> list[tuple[int, int]]:
+def _episodes_alerte(
+    alertes: np.ndarray, pas_max_episode: int | None = PAS_MAX_EPISODE_DEFAUT
+) -> list[tuple[int, int]]:
     """(début, fin) des suites consécutives d'alertes, redécoupées au-delà de pas_max_episode (None : jamais)."""
     if alertes.sum() == 0:
         return []
@@ -29,12 +33,21 @@ def _episodes_alerte(alertes: np.ndarray, pas_max_episode: int | None = PAS_MAX_
     episodes = list(zip(np.flatnonzero(diff == 1).tolist(), (np.flatnonzero(diff == -1) - 1).tolist()))
     if pas_max_episode is None:
         return episodes
-    return [(d, min(d + pas_max_episode - 1, fin)) for debut, fin in episodes for d in range(debut, fin + 1, pas_max_episode)]
+    return [
+        (d, min(d + pas_max_episode - 1, fin))
+        for debut, fin in episodes
+        for d in range(debut, fin + 1, pas_max_episode)
+    ]
 
 
-def metriques_evenementielles(df: pd.DataFrame, probas: np.ndarray, seuil: float, pas_horizon: int,
-                              modes_panne: tuple = MODES_PANNE_PREDICTIBLES,
-                              pas_max_episode: int | None = PAS_MAX_EPISODE_DEFAUT) -> dict:  # fmt: skip
+def metriques_evenementielles(
+    df: pd.DataFrame,
+    probas: np.ndarray,
+    seuil: float,
+    pas_horizon: int,
+    modes_panne: tuple = MODES_PANNE_PREDICTIBLES,
+    pas_max_episode: int | None = PAS_MAX_EPISODE_DEFAUT,
+) -> dict:
     """
     df : id_machine, timestamp, panne, mode_panne (et etat), aligné avec probas. Une panne est attrapée si un épisode
     d'alerte chevauche [panne - horizon, panne] ; tous ces épisodes lui reviennent et le préavis court depuis le début
@@ -43,8 +56,10 @@ def metriques_evenementielles(df: pd.DataFrame, probas: np.ndarray, seuil: float
     return _compter(_decouper_machines(df, probas, modes_panne), probas, seuil, pas_horizon, pas_max_episode)
 
 
-def _decouper_machines(df: pd.DataFrame, probas: np.ndarray, modes_panne: tuple) -> tuple[list, float, np.ndarray | None]:
-    """Ne dépend pas du seuil : lignes de chaque machine dans l'ordre du temps, ses pannes prévisibles, machine-jours."""
+def _decouper_machines(
+    df: pd.DataFrame, probas: np.ndarray, modes_panne: tuple
+) -> tuple[list, float, np.ndarray | None]:
+    """Indépendant du seuil : lignes de chaque machine dans l'ordre du temps, ses pannes prévisibles, machine-jours."""
     if len(df) != len(probas):
         raise ValueError(f"df et probas doivent avoir la même longueur ({len(df)} vs {len(probas)}).")
     df = df.reset_index(drop=True)
@@ -96,15 +111,18 @@ def _compter(decoupage: tuple, probas: np.ndarray, seuil: float, pas_horizon: in
 
 def bilan_economique(df: pd.DataFrame, metriques: dict, machines: dict[str, dict]) -> dict:
     """
-    Valeur des pannes évitées (durée réelle de chaque réparation), gain net, et coût d'inspection au-delà duquel on perd.
+    Valeur des pannes évitées (durée réelle de chaque réparation), gain net et coût d'inspection au-delà duquel on perd.
     machines : metier.lire_machines.
     """
     df = df.reset_index(drop=True)
     duree, machine = df["duree_reparation_h"].to_numpy(), df["id_machine"].to_numpy()
     valeur = sum(gain_panne_evitee(machines[machine[i]], duree_facturee_h(duree[i])) for i in metriques["attrapees"])
     fausses = metriques["nb_episodes_fausses_alertes"]
-    return {"valeur_pannes_evitees": float(valeur), "gain_net": float(valeur - fausses * COUT_INSPECTION),
-            "cout_inspection_rentable": float(valeur / fausses) if fausses else float("inf")}  # fmt: skip
+    return {
+        "valeur_pannes_evitees": float(valeur),
+        "gain_net": float(valeur - fausses * COUT_INSPECTION),
+        "cout_inspection_rentable": float(valeur / fausses) if fausses else float("inf"),
+    }
 
 
 def grille_seuils(probas_validation: np.ndarray) -> np.ndarray:
@@ -112,9 +130,15 @@ def grille_seuils(probas_validation: np.ndarray) -> np.ndarray:
     return np.unique(np.quantile(probas_validation, 1 - np.geomspace(0.5, 0.001, 200)))
 
 
-def trouver_seuil_pour_budget_fa(df: pd.DataFrame, probas: np.ndarray, seuils: np.ndarray, pas_horizon: int,
-                                 budget_par_machine_jour: float, modes_panne: tuple = MODES_PANNE_PREDICTIBLES,
-                                 pas_max_episode: int | None = PAS_MAX_EPISODE_DEFAUT) -> tuple[float, dict]:  # fmt: skip
+def trouver_seuil_pour_budget_fa(
+    df: pd.DataFrame,
+    probas: np.ndarray,
+    seuils: np.ndarray,
+    pas_horizon: int,
+    budget_par_machine_jour: float,
+    modes_panne: tuple = MODES_PANNE_PREDICTIBLES,
+    pas_max_episode: int | None = PAS_MAX_EPISODE_DEFAUT,
+) -> tuple[float, dict]:
     """Seuil qui maximise le rappel sous le budget de fausses alertes ; à défaut, celui qui en fait le moins."""
     decoupage = _decouper_machines(df, probas, modes_panne)  # une fois pour toute la grille
     resultats = [(float(t), _compter(decoupage, probas, float(t), pas_horizon, pas_max_episode)) for t in seuils]

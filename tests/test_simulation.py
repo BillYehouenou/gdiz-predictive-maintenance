@@ -1,8 +1,11 @@
+import socket
+
+import duckdb
 import numpy as np
 import pandas as pd
 import pytest
 
-from src.simulation import DATE_DEBUT, Machine, au_pas, contexte_usine, defaillances_capteurs, table_machines
+from src.simulation import DATE_DEBUT, Machine, au_pas, contexte_usine, defaillances_capteurs, generer, table_machines
 
 
 @pytest.fixture
@@ -79,12 +82,13 @@ def test_contexte_atelier_suit_la_meteo_reelle(meteo_horaire_factice):
     # L'épisode d'Harmattan (jours 1-9) se retrouve à l'intérieur
     harmattan = contexte["timestamp"].dt.day < 10
     assert (
-        contexte.loc[harmattan, "concentration_poussiere"].mean() > 3 * contexte.loc[~harmattan, "concentration_poussiere"].mean()
+        contexte.loc[harmattan, "concentration_poussiere"].mean()
+        > 3 * contexte.loc[~harmattan, "concentration_poussiere"].mean()
     )
 
 
 def test_etat_cache_jamais_exporte(meteo_horaire_factice):
-    """L'usure, l'encrassement et les roulements pilotent les pannes mais ne sont pas mesurables : jamais dans la télémétrie."""
+    """Usure, encrassement et roulements pilotent les pannes mais ne se mesurent pas : jamais dans la télémétrie."""
     contexte = contexte_usine(meteo_horaire_factice, JOURS)
     df = Machine("GDIZ_TEX_M_01", "L", contexte).simuler()
 
@@ -118,7 +122,12 @@ def test_etat_suit_les_arrets(meteo_horaire_factice):
 def test_table_machines_couvre_la_chaine_une_fois_par_machine():
     machines = table_machines()
     assert list(machines["id_machine"]) == [f"GDIZ_TEX_M_{i:02d}" for i in range(1, 51)]
-    assert machines.groupby("etape").size().to_dict() == {"Finition": 8, "Filature": 14, "Préparation": 4, "Tissage": 24}
+    assert machines.groupby("etape").size().to_dict() == {
+        "Finition": 8,
+        "Filature": 14,
+        "Préparation": 4,
+        "Tissage": 24,
+    }
     assert set(machines.columns) >= {"nom_machine", "type_machine", "capacite_m_h", "marge_m", "cout_pieces", "rebut_m"}
 
 
@@ -133,3 +142,18 @@ def test_duree_de_reparation_saisie_sur_la_ligne_de_panne(meteo_horaire_factice)
     i = pannes[0]
     apres = (df["etat"].iloc[i + 1 :] != "panne").to_numpy().argmax()
     assert df["duree_reparation_h"].iat[i] == apres * 0.5
+
+
+def test_simulation_hors_ligne(monkeypatch, tmp_path):
+    """Toute connexion réseau échoue : la simulation (météo versionnée comprise) écrit quand même ses deux tables."""
+
+    def interdit(*args, **kwargs):
+        raise AssertionError("connexion réseau pendant la simulation")
+
+    for cible, nom in [(socket.socket, "connect"), (socket, "create_connection"), (socket, "getaddrinfo")]:
+        monkeypatch.setattr(cible, nom, interdit)
+    chemin = tmp_path / "simulation.db"
+    df = generer(chemin, jours=7, processus=1)  # un seul processus : le blocage ne s'étend pas aux processus enfants
+    assert len(df) == 50 * 7 * 48
+    with duckdb.connect(str(chemin), read_only=True) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM machines").fetchone() == (50,)

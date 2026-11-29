@@ -29,7 +29,9 @@ class DonneesMachine(BaseModel):
     heures_depuis_changement_outil: float = Field(
         ge=0.0, description="Heures de marche depuis le changement d'outil", examples=[2400.0]
     )
-    heures_depuis_maintenance: float = Field(ge=0.0, description="Heures depuis la dernière intervention", examples=[600.0])
+    heures_depuis_maintenance: float = Field(
+        ge=0.0, description="Heures depuis la dernière intervention", examples=[600.0]
+    )
 
 
 class ReponsePrediction(BaseModel):
@@ -44,7 +46,9 @@ class InfoModele(BaseModel):
 
 
 class Indicateurs(BaseModel):
-    disponibilite: float | None = Field(description="Part du temps ouvert sans panne (hors arrêts planifiés et délestages)")
+    disponibilite: float | None = Field(
+        description="Part du temps ouvert sans panne (hors arrêts planifiés et délestages)"
+    )
     mtbf_h: float | None = Field(description="Heures de marche entre deux pannes")
     cout: float = Field(description="Coût des pannes en FCFA, durée réelle des réparations comprise")
     heures_arret: float

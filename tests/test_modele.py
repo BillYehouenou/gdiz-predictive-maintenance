@@ -47,7 +47,9 @@ def test_cause_calculee_seulement_sur_le_dernier_releve_des_machines_en_alerte()
     df = calculer_features(pd.concat([serie_machine("L", n=10), serie_machine("H", n=10)]))
     predicteur = MagicMock(seuil=0.1)
     # Machine L en alerte (0.5), machine H saine (0.01)
-    predicteur.predire.return_value = pd.DataFrame({"probabilite_panne": np.where(df["id_machine"] == "M_L", 0.5, 0.01)})
+    predicteur.predire.return_value = pd.DataFrame(
+        {"probabilite_panne": np.where(df["id_machine"] == "M_L", 0.5, 0.01)}
+    )
     explicateur = MagicMock()
     explicateur.cause_probable.return_value = [{"cause_principale": "Usure et entretien"}]
 
@@ -86,7 +88,9 @@ def jeu_entrainement() -> tuple[pd.DataFrame, np.ndarray]:
     """Deux machines, valeurs manquantes comprises ; la cible suit les heures d'outil."""
     rng = np.random.default_rng(0)
     series = [
-        serie_machine(t, n=300, heures_depuis_changement_outil=np.linspace(0, 6000, 300), vibration=rng.normal(1.5, 0.3, 300))
+        serie_machine(
+            t, n=300, heures_depuis_changement_outil=np.linspace(0, 6000, 300), vibration=rng.normal(1.5, 0.3, 300)
+        )
         for t in ("L", "H")
     ]
     df = calculer_features(pd.concat(series))

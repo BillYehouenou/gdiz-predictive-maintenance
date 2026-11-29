@@ -29,7 +29,7 @@ dev = [
 
 [tool.ruff]
 exclude = ["notebooks/", ".venv/"]
-line-length = 130
+line-length = 120
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]

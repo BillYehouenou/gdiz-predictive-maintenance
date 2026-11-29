@@ -53,7 +53,12 @@ BANDE_RAMPE_USURE, EXPOSANT_RAMPE_USURE, COEFF_RISQUE_USURE = 12.0, 3.0, 0.08
 # HDF : surchauffe soutenue sur 4 h au-delà de 38 °C d'écart à l'ambiant
 PAS_FENETRE_SURCHAUFFE, SEUIL_SURCHAUFFE, COEFF_RISQUE_SURCHAUFFE = 8, 38.0, 0.00035
 # OSF : couple élevé sur un outil ou des roulements usés
-COEFF_RISQUE_SURCHARGE, TAUX_USURE_ROULEMENTS, COEFF_VIBRATION_ROULEMENTS, POIDS_ROULEMENTS_OSF = 0.0018, 0.004, 2.0, 0.25
+COEFF_RISQUE_SURCHARGE, TAUX_USURE_ROULEMENTS, COEFF_VIBRATION_ROULEMENTS, POIDS_ROULEMENTS_OSF = (
+    0.0018,
+    0.004,
+    2.0,
+    0.25,
+)
 PROBABILITE_CHOC_COUPURE = 0.04  # PWF : choc au retour du courant
 RISQUE_ALEATOIRE = 0.000018  # RNF : risque résiduel sans précurseur
 
@@ -120,14 +125,20 @@ FICHIER_METEO = pathlib.Path(__file__).with_name("meteo_2024_2025.csv")
 
 
 def lire_meteo() -> pd.DataFrame:
-    """Colonnes temperature_exterieure, humidite_exterieure, precipitation_mm_h, poussiere_exterieure, indexées par l'heure."""
+    """Température, humidité, pluie (mm/h) et poussière extérieures, indexées par l'heure."""
     return pd.read_csv(FICHIER_METEO, index_col="time", parse_dates=["time"]).astype(float)
 
 
 def au_pas(meteo_horaire: pd.DataFrame, timestamps: pd.DatetimeIndex) -> pd.DataFrame:
-    """Météo au pas de la simulation : interpolation des grandeurs continues, pluie de l'heure répartie sur ses sous-pas."""
+    """Météo au pas de la simulation : grandeurs continues interpolées, pluie de l'heure répartie sur ses sous-pas."""
     continues = meteo_horaire.drop(columns="precipitation_mm_h")
-    df = continues.reindex(continues.index.union(timestamps)).interpolate(method="time").ffill().bfill().reindex(timestamps)
+    df = (
+        continues.reindex(continues.index.union(timestamps))
+        .interpolate(method="time")
+        .ffill()
+        .bfill()
+        .reindex(timestamps)
+    )
     sous_pas_par_heure = pd.Timedelta("1h") / pd.Series(timestamps).diff().median()
     cumul_heure = meteo_horaire["precipitation_mm_h"].reindex(timestamps.ceil("h")).fillna(0.0).to_numpy()
     df["precipitation_mm"] = cumul_heure / sous_pas_par_heure
@@ -195,7 +206,10 @@ def contexte_usine(meteo_horaire: pd.DataFrame, jours: int = DUREE_JOURS) -> pd.
     rng = np.random.default_rng(GRAINE)
     timestamps = horodatages(jours)
     meteo = au_pas(meteo_horaire, timestamps)
-    temperature_ext, poussiere_ext = meteo["temperature_exterieure"].to_numpy(), meteo["poussiere_exterieure"].to_numpy()
+    temperature_ext, poussiere_ext = (
+        meteo["temperature_exterieure"].to_numpy(),
+        meteo["poussiere_exterieure"].to_numpy(),
+    )
     activite = niveau_activite(timestamps, rng)
     temperature_amb = temperature_ambiante(temperature_ext, activite, rng)
     return pd.DataFrame(
@@ -273,7 +287,9 @@ class Machine:
         self.couple[idx] = max(0, couple_base * self.activite[idx] * (1.3 - 0.3 * stabilite) + self.rng.normal(0, 3))
 
         # Usure non plafonnée : au-delà du seuil personnel, le risque TWF continue de croître
-        usure_precedente = self.usure_outil[idx - 1] + (p["malus_redemarrage_coupure"] if redemarre_apres_coupure else 0)
+        usure_precedente = self.usure_outil[idx - 1] + (
+            p["malus_redemarrage_coupure"] if redemarre_apres_coupure else 0
+        )
         facteur_poussiere = 1.0 + 0.004 * self.poussiere[idx] * p["sensibilite_poussiere"]
         facteur_tension = 1.0 + 0.6 * (1.0 - stabilite) * p["sensibilite_tension"]
         increment_usure = INCREMENT_USURE_BASE * p["multiplicateur_usure"]
@@ -281,7 +297,9 @@ class Machine:
         self.usure_outil[idx] = usure_precedente + increment_usure
         encrassement = TAUX_ENCRASSEMENT * (self.poussiere[idx] / 100.0) * p["sensibilite_poussiere"]
         self.encrassement[idx] = min(self.encrassement[idx - 1] + encrassement, 100.0)
-        roulements = TAUX_USURE_ROULEMENTS * ((self.vitesse_rotation[idx] / vitesse_base) ** 2) * p["multiplicateur_usure"]
+        roulements = (
+            TAUX_USURE_ROULEMENTS * ((self.vitesse_rotation[idx] / vitesse_base) ** 2) * p["multiplicateur_usure"]
+        )
         self.usure_roulements[idx] = min(self.usure_roulements[idx - 1] + roulements, 100.0)
 
         # Température : frottement, tension basse, usure et encrassement (moins de dissipation)
@@ -305,7 +323,7 @@ class Machine:
         self.vibration[idx] = min(max(vibration + effet_usure + effet_roulements + bruit, 0.05), 15.0)
 
     def _calculer_risques_panne(self, idx: int) -> tuple[float, float, float, float]:
-        """Risques concurrents du pas (AI4I 2020), chacun avec son précurseur ; PWF est tiré à part, au retour du courant."""
+        """Risques concurrents du pas (AI4I 2020), chacun avec son précurseur ; PWF est tiré au retour du courant."""
         usure = self.usure_outil[idx]
         excedent = max(0.0, (usure - (self.seuil_use - BANDE_RAMPE_USURE)) / BANDE_RAMPE_USURE)
         twf = COEFF_RISQUE_USURE * (excedent**EXPOSANT_RAMPE_USURE) * self.params["multiplicateur_usure"]
@@ -458,7 +476,9 @@ def table_machines() -> pd.DataFrame:
     for i, id_machine in enumerate(IDS_MACHINES):
         etape, nom = etapes[i + 1]  # GDIZ_TEX_M_01 est la machine n° 1
         gamme = GAMMES_MACHINES[i % 3]
-        lignes.append({"id_machine": id_machine, "nom_machine": nom, "etape": etape, "type_machine": gamme, **GAMMES[gamme]})
+        lignes.append(
+            {"id_machine": id_machine, "nom_machine": nom, "etape": etape, "type_machine": gamme, **GAMMES[gamme]}
+        )
     return pd.DataFrame(lignes)
 
 
