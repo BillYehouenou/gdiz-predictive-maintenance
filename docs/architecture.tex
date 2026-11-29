@@ -102,7 +102,8 @@
 
 Le système tient en quatre couches : les \emph{données} (simulées à partir de la météo réelle), le \emph{modèle}
 (entraîné puis enregistré dans MLflow), le \emph{service} (API et tableau de bord) et le \emph{suivi} (performance
-réelle et dérive). Tout passe par une base DuckDB embarquée et un registre MLflow : il n'y a pas d'autre état partagé.
+réelle et dérive). Tout passe par des bases embarquées, sans serveur : DuckDB pour les données, SQLite pour le registre
+MLflow. Tout tourne hors ligne.
 
 
 \begin{table}[H]
@@ -111,12 +112,13 @@ réelle et dérive). Tout passe par une base DuckDB embarquée et un registre ML
 \toprule
 \entete \textbf{Dossier} & \textbf{Rôle} \\
 \midrule
-\var{simulation/} & Météo réelle, physique des machines, défaillances des capteurs, écriture dans DuckDB \\
+\var{src/simulation.py} & Météo réelle versionnée, physique des machines, défaillances des capteurs, écriture dans DuckDB \\
 \var{src/donnees.py} & Chargement, features glissantes, cible à 120~h, découpage dans le temps \\
 \var{src/evaluation.py} & Métrique événementielle (pannes annoncées, fausses alertes, préavis) et bilan en FCFA \\
 \var{src/train.py} & Entraînement, calibration, choix du seuil, enregistrement et promotion dans MLflow \\
-\var{src/modele.py} & Modèle en service, cause probable (SHAP), scoring des 60 derniers jours \\
+\var{src/modele.py} & Modèle en service, cause probable (valeurs SHAP de LightGBM), scoring des 60 derniers jours \\
 \var{src/metier.py} & Règles et coûts de l'atelier, indicateurs servis au tableau de bord \\
+\var{src/interventions.py} & Ordres de travail : créneaux, création, clôture enregistrée comme étiquette \\
 \var{src/drift.py} & Performance réelle récente et dérive des capteurs \\
 \var{app/}, \var{web/} & API FastAPI et schémas ; tableau de bord HTML, CSS et JavaScript sans framework \\
 \var{tests/}, \var{notebooks/} & Tests automatisés ; exploration des données et comparaison des modèles \\
@@ -129,9 +131,10 @@ réelle et dérive). Tout passe par une base DuckDB embarquée et un registre ML
 \section{Données}
 
 Aucune donnée réelle de capteurs n'est disponible pour l'atelier de Glo-Djigbé : les données sont donc simulées, mais
-ancrées dans le réel. Le point de départ est la météo horaire observée sur le site en 2024 et 2025, téléchargée depuis
-Open-Meteo : température, humidité et pluie issues de la réanalyse ERA5, poussière désertique issue du service
-atmosphérique CAMS, qui capte les épisodes d'Harmattan de décembre à mars. Cette météo est ramenée au pas de 30 minutes,
+ancrées dans le réel. Le point de départ est la météo horaire observée sur le site en 2024 et 2025, téléchargée une
+fois depuis Open-Meteo (licence CC BY 4.0) puis versionnée avec le code, pour que tout tourne hors ligne : température,
+humidité et pluie issues de la réanalyse ERA5, poussière désertique issue du service atmosphérique CAMS, qui capte les
+épisodes d'Harmattan de décembre à mars. Cette météo est ramenée au pas de 30 minutes,
 puis sert de décor commun aux 50 machines de l'atelier, réparties en trois gammes aux comportements différents : des
 machines rustiques plus sensibles à la poussière, des machines standard, et des machines de précision protégées par
 un onduleur mais plus sensibles aux variations de tension.
@@ -152,9 +155,13 @@ référence AI4I 2020 : la rupture de l'outil à l'approche d'un seuil propre à
 la surcharge mécanique, le choc électrique au retour du courant et une part d'aléatoire. Chaque panne immobilise la
 machine pour une réparation de durée réaliste et remplace le composant en cause ; des entretiens préventifs, plus
 probables sur une machine usée, remettent aussi les compteurs à zéro. Sur deux ans, l'atelier connaît 713 pannes.
+Les 50 machines étant indépendantes, chacune avec sa propre graine, elles sont simulées en parallèle : la génération
+prend quelques secondes. La même base reçoit une table \var{machines} (étape de la chaîne, gamme, capacité et coûts),
+seule description de l'usine que lit l'application.
 
 Enfin, le modèle ne voit que ce qu'une usine verrait réellement. L'état caché n'est jamais exporté : seuls les
-capteurs, les conditions de l'atelier et les compteurs de maintenance (GMAO) le sont. Les capteurs eux-mêmes sont
+capteurs, les conditions de l'atelier et les compteurs de maintenance (GMAO), avec la durée de chaque réparation, le
+sont. Les capteurs eux-mêmes sont
 imparfaits, avec des paquets perdus (environ 1\,\% de valeurs manquantes), des valeurs figées et des dérives lentes.
 L'ensemble, reproductible grâce à une graine aléatoire fixe, forme 1,75 million de relevés écrits dans une base
 DuckDB. Ces mécanismes sont plausibles et calibrés avec soin, mais ils restent une simulation : les résultats du modèle
@@ -230,15 +237,16 @@ Une machine sur cinq n'est jamais vue à l'entraînement : elle mesure la géné
 \begin{itemize}
   \item \textbf{LightGBM}, retenu face à une régression logistique, un arbre de décision et HistGradientBoosting
         (\var{notebooks/1\_comparaison\_modeles.ipynb}) : les quatre se tiennent à moins de 1,5 écart-type, LightGBM est
-        le plus rapide et SHAP l'explique exactement. Réglage volontairement contraint : 80 arbres de 7 feuilles, au
+        le plus rapide et il calcule lui-même ses valeurs SHAP exactes (TreeSHAP), sans dépendance de plus. Réglage volontairement contraint : 80 arbres de 7 feuilles, au
         moins 1\,000 relevés par feuille ; un modèle plus libre apprend le train par cœur.
   \item \textbf{Calibration sigmoïde} sur la validation, appliquée aux log-odds : une probabilité de 10\,\% signifie
         qu'environ une machine sur dix tombe en panne dans les 5 jours.
   \item \textbf{Seuil d'alerte} : celui qui annonce le plus de pannes sans dépasser 0,2 fausse alerte par machine et
         par jour, choisi sur le dernier trimestre de validation. Il est enregistré avec le modèle : les deux ne
         peuvent pas diverger.
-  \item \textbf{Cause probable} : les contributions SHAP sont regroupées en quatre familles physiques (usure et
-        entretien, surchauffe, surcharge mécanique, environnement et réseau).
+  \item \textbf{Cause probable} : les valeurs SHAP, calculées par LightGBM, sont regroupées en quatre familles
+        physiques (usure et entretien, surchauffe, surcharge mécanique, environnement et réseau). Sur la fiche machine,
+        elles sont confrontées à une règle simple : la zone de vibration de la norme ISO 20816-3.
 \end{itemize}
 
 \subsection{Mesure de la performance}
@@ -289,8 +297,9 @@ Gain net 2025 & \gainnet \\
 \section{Registre et cycle de vie du modèle}
 
 Chaque entraînement enregistre dans MLflow le modèle calibré, ses hyperparamètres, son seuil exact et ses métriques.
-Le service ne charge jamais autre chose que l'alias \var{@champion} : un entraînement raté ne touche pas la
-production.
+Le registre est une base SQLite (\var{data/mlflow.db}) : aucun serveur à démarrer, \var{make mlflow-ui} ouvre
+l'interface quand on veut consulter les runs. Le service ne charge jamais autre chose que l'alias \var{@champion},
+attribué seulement si le gain net en validation ne baisse pas : un entraînement raté ne touche pas la production.
 
 
 Le scoring écrit ensuite la probabilité de chaque relevé en marche des 60 derniers jours dans la table
@@ -304,7 +313,7 @@ Le scoring écrit ensuite la probabilité de chaque relevé en marche des 60 der
 
 \begin{table}[H]
 \centering\small
-\begin{tabular}{@{}lL{5.4cm}L{8cm}@{}}
+\begin{tabular}{@{}lL{6.3cm}L{7.1cm}@{}}
 \toprule
 \entete \textbf{Méthode} & \textbf{Route} & \textbf{Rôle} \\
 \midrule
@@ -312,8 +321,10 @@ POST & \var{/api/v1/predict} & Un relevé : probabilité de panne et alerte \\
 POST & \var{/api/v1/predict/batch} & Plusieurs relevés en un appel au modèle \\
 GET & \var{/api/v1/etat} & Statut actuel des 50 machines, risque et criticité \\
 GET & \var{/api/v1/parc} & Indicateurs d'une période et de la précédente, coût des pannes \\
-GET & \var{/api/v1/machines/\{id\}} & Fiche machine : santé, cause, contributions SHAP, capteurs \\
-GET & \var{/api/v1/machines/\{id\}/risque} & Risque au pas de 2~h sur 30 jours \\
+GET & \var{/api/v1/machines/\{id\}} & Fiche machine : santé, cause, valeurs SHAP, zone ISO, capteurs \\
+GET & \var{/api/v1/machines/\{id\}/creneaux} & Prochains arrêts du week-end pour une intervention \\
+GET / POST & \var{/api/v1/interventions} & Ordres de travail : liste filtrable, création \\
+POST & \var{/api/v1/interventions/\{id\}/cloture} & Compte rendu du technicien, gardé comme étiquette \\
 GET / POST & \var{/api/v1/info}, \var{/reload} & Version chargée ; rechargement du @champion \\
 \bottomrule
 \end{tabular}
@@ -327,12 +338,18 @@ qu'à l'entraînement et répond en une trentaine de millisecondes.
 
 Servi par la même application FastAPI, en HTML, CSS et JavaScript sans framework :
 \begin{itemize}
-  \item \textbf{Parc} : indicateurs de la période (disponibilité, MTBF, coût des pannes, heures d'arrêt) comparés à la
-        période précédente, plan de l'atelier, matrice risque $\times$ criticité qui dit quoi faire (agir, planifier,
-        surveiller), pannes par gamme et par cause, coût par mois ;
-  \item \textbf{Machine} : santé, risque à 5 jours, cause probable expliquée en une phrase, contributions SHAP,
-        historique des pannes sur 12 mois, capteurs face aux limites du parc, courbe du risque sur 30 jours.
+  \item \textbf{Parc} : indicateurs de la période (disponibilité, MTBF, MTTR, part de maintenance planifiée, pannes
+        évitées), chacun avec son calcul détaillé, plan de l'atelier, interventions de la semaine, pannes par gamme et
+        par cause, coût des pannes face à la période précédente ;
+  \item \textbf{Machine} : santé, risque à 5 jours, cause probable (règle ISO 20816-3 et modèle, avec leur accord),
+        planification d'une intervention, capteurs face aux limites du parc, historique des pannes sur 12 mois ;
+  \item \textbf{Interventions} : ordres de travail filtrables par statut et formulaire de clôture.
 \end{itemize}
+
+Les ordres de travail vivent dans une base DuckDB à part, la seule où l'API écrit. Ils sont créés depuis la fiche
+machine sur un arrêt du week-end, sans gestion de stock ni de techniciens. À la clôture, le technicien indique ce qu'il
+a trouvé (défaut confirmé, dégradation, rien d'anormal) et la cause réelle : c'est l'étiquette de l'alerte, enregistrée
+pour un prochain réentraînement mais pas encore utilisée par le modèle.
 
 La criticité vient de la chaîne de production : une cardeuse (4 machines sur l'étape) pèse plus qu'un métier à tisser
 (24 machines). Le coût d'une panne compte les pièces, la production perdue et le technicien pendant la durée réelle
@@ -380,7 +397,7 @@ GMAO & Gestion de maintenance assistée par ordinateur : compteurs d'heures et h
 Harmattan & Vent sec chargé de poussière saharienne, de décembre à mars en Afrique de l'Ouest \\
 MTBF, MTTR & Temps moyen de marche entre deux pannes ; temps moyen de réparation \\
 PSI & Population Stability Index : écart entre deux distributions d'une même variable \\
-Recall événementiel & Part des pannes précédées d'au moins une alerte dans les 120~h \\
+Rappel événementiel & Part des pannes précédées d'au moins une alerte dans les 120~h \\
 SBEE & Société béninoise d'énergie électrique, dont les délestages coupent le courant \\
 SHAP & Méthode qui attribue à chaque variable sa contribution à une prédiction \\
 TWF, OSF, HDF, PWF, RNF & Modes de panne : usure de l'outil, surcharge mécanique, surchauffe, électrique, aléatoire \\
