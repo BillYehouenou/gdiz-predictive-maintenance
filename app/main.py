@@ -2,6 +2,7 @@
 
 import logging
 from collections import Counter
+from contextlib import asynccontextmanager
 
 import duckdb
 import pandas as pd
@@ -17,7 +18,29 @@ from src.donnees import LIGNES_HISTORIQUE, calculer_features
 from src.modele import ExplicateurCause, Predicteur
 
 logger = logging.getLogger(__name__)
-app = FastAPI(title="GDIZ Maintenance Prédictive API", description="Prédiction, état du parc et fiche des 50 machines textiles")
+
+
+def _charger_modele():
+    """Le @champion et son explicateur, gardés dans app.state : au démarrage, puis à chaque /reload."""
+    predicteur = Predicteur()
+    app.state.predicteur, app.state.explicateur = predicteur, ExplicateurCause(predicteur.modele)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    app.state.predicteur = app.state.explicateur = None
+    try:
+        _charger_modele()
+    except RuntimeError as e:  # sans @champion, l'API démarre quand même : les routes du modèle répondent 503
+        logger.error(e)
+    yield
+
+
+app = FastAPI(
+    title="GDIZ Maintenance Prédictive API",
+    description="Prédiction, état du parc et fiche des 50 machines textiles",
+    lifespan=lifespan,
+)
 router = APIRouter(prefix="/api/v1")
 
 
@@ -32,8 +55,12 @@ class FichiersStatiques(StaticFiles):
 
 app.mount("/static", FichiersStatiques(directory=RACINE / "web" / "static"), name="static")
 gabarits = Jinja2Templates(directory=RACINE / "web" / "templates")
-predicteur = Predicteur()
-explicateur = ExplicateurCause(predicteur.modele)
+
+
+def _predicteur() -> Predicteur:
+    if app.state.predicteur is None:
+        raise HTTPException(status_code=503, detail="Aucun modèle @champion : lancer `make train`.")
+    return app.state.predicteur
 
 
 def _lire(fonction, *args):
@@ -69,7 +96,7 @@ def _predire(releves: list[dict]) -> list[dict]:
             courant = pd.DataFrame([{**releve, "timestamp": horodatage}])
             serie = pd.concat([historique, courant], ignore_index=True) if not historique.empty else courant
             series.append(serie.assign(id_machine=f"{k:06d}"))  # une série par relevé, dans l'ordre du lot
-        resultats = predicteur.predire(calculer_features(pd.concat(series, ignore_index=True)).groupby("id_machine").tail(1))
+        resultats = _predicteur().predire(calculer_features(pd.concat(series, ignore_index=True)).groupby("id_machine").tail(1))
         return [{"prediction": int(p), "probabilite_panne": round(float(r), 4)} for p, r in resultats.to_numpy()]
     except HTTPException:
         raise
@@ -101,9 +128,10 @@ def parc(periode: metier.CodePeriode = "annee"):
 
 
 def _etat(conn: duckdb.DuckDBPyConnection) -> dict:
-    machines = metier.etat_parc(conn, predicteur.seuil)
-    return {"fin_donnees": metier.fin_donnees(conn), "seuil": predicteur.seuil, "machines": machines,
-            "comptes": dict(Counter(m["statut"] for m in machines))}  # fmt: skip
+    seuil = _predicteur().seuil
+    machines = metier.etat_parc(conn, seuil)
+    comptes = dict(Counter(m["statut"] for m in machines))
+    return {"fin_donnees": metier.fin_donnees(conn), "seuil": seuil, "machines": machines, "comptes": comptes}
 
 
 @router.get("/etat", response_model=EtatParc)
@@ -113,14 +141,14 @@ def etat():
 
 
 def _fiche(conn: duckdb.DuckDBPyConnection, id_machine: str) -> dict:
-    fiche = metier.fiche_machine(conn, id_machine, predicteur.seuil)
+    fiche = metier.fiche_machine(conn, id_machine, _predicteur().seuil)
     if fiche is None:
         raise HTTPException(status_code=404, detail=f"Machine inconnue : {id_machine}")
     features = calculer_features(_historique(conn, [id_machine]))
     en_marche = features[features["etat"] == "marche"]  # le modèle n'explique que des relevés en marche
     fiche["contributions"] = [
         {**c, **dict(zip(("libelle", "unite"), metier.libelle_feature(c["feature"])))}
-        for c in explicateur.contributions((en_marche if not en_marche.empty else features).iloc[[-1]])
+        for c in app.state.explicateur.contributions((en_marche if not en_marche.empty else features).iloc[[-1]])
     ]
     return fiche
 
@@ -143,16 +171,15 @@ def risque(id_machine: str, jours: int = Query(JOURS_PREDICTIONS, ge=1, le=JOURS
 @router.get("/info", response_model=InfoModele)
 def info_modele():
     """Version et seuil du @champion chargé en mémoire."""
+    predicteur = _predicteur()
     return {"model_name": predicteur.nom_modele, "model_version": predicteur.version, "seuil": predicteur.seuil}
 
 
 @router.post("/reload", response_model=InfoModele)
 def recharger():
     """Recharge le @champion sans redémarrer, après `make train score`."""
-    global predicteur, explicateur
     try:
-        predicteur = Predicteur()
-        explicateur = ExplicateurCause(predicteur.modele)
+        _charger_modele()
     except Exception:
         logger.exception("Erreur lors du rechargement du modèle")
         raise HTTPException(status_code=500, detail="Erreur interne lors du rechargement du modèle.")
