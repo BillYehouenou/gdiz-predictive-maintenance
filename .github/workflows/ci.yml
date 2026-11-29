@@ -22,7 +22,7 @@ jobs:
       - uses: astral-sh/setup-uv@v3
       - run: uv sync --frozen
       - name: Lint et types
-        run: uv run ruff format --check . && uv run ruff check . && uv run mypy src app simulation
+        run: uv run ruff format --check . && uv run ruff check . && uv run mypy src app
       - name: Syntaxe JavaScript du tableau de bord
         run: for f in web/static/*.js; do node --check "$f"; done
       - name: Données et modèle en cache
@@ -33,10 +33,10 @@ jobs:
             data/raw
             mlflow.db
             mlruns
-          key: pipeline-${{ hashFiles('simulation/**', 'src/**/*.py', 'uv.lock') }}
+          key: pipeline-${{ hashFiles('src/**', 'uv.lock') }}
       - name: Générer les données, entraîner et scorer (si le cache ne correspond pas)
         if: steps.cache.outputs.cache-hit != 'true'
-        run: uv run python -m simulation.generer && uv run python -m src.train && uv run python -m src.modele
+        run: uv run python -m src.simulation && uv run python -m src.train && uv run python -m src.modele
       - name: Tests
         run: uv run pytest tests/ --cov=src --cov=app --cov-fail-under=65
       - name: Build Docker

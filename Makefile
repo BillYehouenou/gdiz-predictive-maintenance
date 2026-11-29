@@ -13,7 +13,7 @@ install:  ## Installe les dépendances
 	uv sync --frozen
 
 generate-data:  ## Génère le dataset (météo réelle versionnée + simulation des machines --> DuckDB)
-	$(UV_RUN) python -m simulation.generer
+	$(UV_RUN) python -m src.simulation
 
 mlflow:  ## Démarre le registre MLflow sur http://localhost:5050 (Docker)
 	docker compose up -d --wait mlflow
@@ -32,7 +32,7 @@ check-drift: mlflow  ## Performance réelle des 60 derniers jours et dérive des
 lint:  ## Style et types (ruff + mypy)
 	$(UV_RUN) ruff check .
 	$(UV_RUN) ruff format --check .
-	$(UV_RUN) mypy src app simulation
+	$(UV_RUN) mypy src app
 
 format:  ## Formate le code (ruff)
 	$(UV_RUN) ruff format .

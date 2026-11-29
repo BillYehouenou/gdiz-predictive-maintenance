@@ -2,9 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from simulation.generer import defaillances_capteurs
-from simulation.meteo import au_pas
-from simulation.physique import ConfigDonneesSynthetiques, EvolueurEtatMachine, GenerateurContexteExogene
+from src.simulation import DATE_DEBUT, Machine, au_pas, contexte_usine, defaillances_capteurs
 
 
 @pytest.fixture
@@ -25,17 +23,13 @@ def df_capteur_factice() -> pd.DataFrame:
     )
 
 
-@pytest.fixture
-def config_courte() -> ConfigDonneesSynthetiques:
-    config = ConfigDonneesSynthetiques()
-    config.duree_jours = 60
-    return config
+JOURS = 60
 
 
 @pytest.fixture
-def meteo_horaire_factice(config_courte) -> pd.DataFrame:
-    """Météo horaire plausible (cycle jour/nuit, épisode d'Harmattan), sans appel réseau."""
-    index = pd.date_range(config_courte.date_debut, periods=config_courte.duree_jours * 24, freq="h")
+def meteo_horaire_factice() -> pd.DataFrame:
+    """Météo horaire plausible (cycle jour/nuit, épisode d'Harmattan)."""
+    index = pd.date_range(DATE_DEBUT, periods=JOURS * 24, freq="h")
     heures = index.hour.to_numpy()
     rng = np.random.default_rng(1)
     return pd.DataFrame(
@@ -51,7 +45,7 @@ def meteo_horaire_factice(config_courte) -> pd.DataFrame:
 
 def test_injecter_donnees_manquantes_produit_rafales_correlees(df_capteur_factice):
     """Les valeurs manquantes doivent former des rafales corrélées dans le temps."""
-    result = defaillances_capteurs(df_capteur_factice, ConfigDonneesSynthetiques())
+    result = defaillances_capteurs(df_capteur_factice)
 
     is_nan = result["vibration"].isna().to_numpy().astype(int)
     assert is_nan.sum() > 0, "aucune rafale générée sur cet essai ; augmenter la taille de l'échantillon"
@@ -75,10 +69,10 @@ def test_au_pas_conserve_le_cumul_de_pluie_et_interpole(meteo_horaire_factice):
     assert meteo["temperature_exterieure"].iloc[1] == pytest.approx((t0 + t1) / 2)
 
 
-def test_contexte_atelier_suit_la_meteo_reelle(config_courte, meteo_horaire_factice):
-    contexte = GenerateurContexteExogene(config_courte).generer_contexte_global(meteo_horaire_factice)
+def test_contexte_atelier_suit_la_meteo_reelle(meteo_horaire_factice):
+    contexte = contexte_usine(meteo_horaire_factice, JOURS)
 
-    assert len(contexte) == config_courte.duree_jours * 48
+    assert len(contexte) == JOURS * 48
     # L'atelier est plus chaud que l'extérieur, donc plus sec en humidité relative
     assert contexte["temperature_ambiante"].mean() > meteo_horaire_factice["temperature_exterieure"].mean()
     assert contexte["humidite"].mean() < meteo_horaire_factice["humidite_exterieure"].mean()
@@ -89,22 +83,22 @@ def test_contexte_atelier_suit_la_meteo_reelle(config_courte, meteo_horaire_fact
     )
 
 
-def test_etat_cache_jamais_exporte(config_courte, meteo_horaire_factice):
+def test_etat_cache_jamais_exporte(meteo_horaire_factice):
     """L'usure, l'encrassement et les roulements pilotent les pannes mais ne sont pas mesurables : jamais dans la télémétrie."""
-    contexte = GenerateurContexteExogene(config_courte).generer_contexte_global(meteo_horaire_factice)
-    df = EvolueurEtatMachine("GDIZ_TEX_M_01", "L", contexte, config_courte).evoluer_etats()
+    contexte = contexte_usine(meteo_horaire_factice, JOURS)
+    df = Machine("GDIZ_TEX_M_01", "L", contexte).simuler()
 
     colonnes = set(df.columns) | set(contexte.columns)
     assert not colonnes & {"usure_outil", "encrassement", "usure_roulements"}
     assert {"heures_depuis_changement_outil", "heures_depuis_maintenance"} <= colonnes
 
 
-def test_compteur_outil_remis_a_zero_apres_panne_usure(config_courte, meteo_horaire_factice):
-    contexte = GenerateurContexteExogene(config_courte).generer_contexte_global(meteo_horaire_factice)
+def test_compteur_outil_remis_a_zero_apres_panne_usure(meteo_horaire_factice):
+    contexte = contexte_usine(meteo_horaire_factice, JOURS)
     # Usure de départ juste sous le seuil personnel : une panne TWF arrive vite
-    evolueur = EvolueurEtatMachine("GDIZ_TEX_M_01", "L", contexte, config_courte)
-    evolueur.usure_outil[0] = evolueur.seuil_use
-    df = evolueur.evoluer_etats()
+    machine = Machine("GDIZ_TEX_M_01", "L", contexte)
+    machine.usure_outil[0] = machine.seuil_use
+    df = machine.simuler()
 
     index_twf = np.flatnonzero(df["mode_panne"] == "TWF")
     assert len(index_twf) > 0
@@ -112,9 +106,9 @@ def test_compteur_outil_remis_a_zero_apres_panne_usure(config_courte, meteo_hora
     assert heures_apres.min() == 0.0
 
 
-def test_etat_suit_les_arrets(config_courte, meteo_horaire_factice):
-    contexte = GenerateurContexteExogene(config_courte).generer_contexte_global(meteo_horaire_factice)
-    df = EvolueurEtatMachine("GDIZ_TEX_M_01", "L", contexte, config_courte).evoluer_etats()
+def test_etat_suit_les_arrets(meteo_horaire_factice):
+    contexte = contexte_usine(meteo_horaire_factice, JOURS)
+    df = Machine("GDIZ_TEX_M_01", "L", contexte).simuler()
     assert set(df["etat"]) <= {"marche", "arret", "delestage", "panne", "entretien"}
     assert (df.loc[df["panne"] == 1, "etat"] == "panne").all()
     marche = df.iloc[1:]  # la ligne 0 est l'état initial

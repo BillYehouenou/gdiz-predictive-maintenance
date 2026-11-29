@@ -67,7 +67,7 @@ def _demarrer_registre() -> subprocess.Popen | None:
 def preparer() -> None:
     """Données, entraînement et scoring, chacun seulement s'il manque."""
     if not CHEMIN_DB.exists():
-        _lancer("Génération des données…", "simulation.generer")
+        _lancer("Génération des données…", "src.simulation")
     entraine = not _champion_existe()
     if entraine:
         _lancer("Entraînement du modèle…", "src.train")
