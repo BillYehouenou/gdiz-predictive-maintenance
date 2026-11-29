@@ -167,8 +167,9 @@ def test_precision_et_rappel_avec_preavis_utile():
 
 def test_bilan_economique_valeur_des_pannes_moins_les_inspections():
     n = 30
-    df = _creer_df_machine_unique(n, index_panne=15).assign(etat="marche", type_machine="M")
-    df.loc[15:23, "etat"] = "panne"  # la ligne de panne puis 8 pas de réparation : 4 h
+    df = _creer_df_machine_unique(n, index_panne=15).assign(etat="marche", type_machine="M", duree_reparation_h=np.nan)
+    df.loc[15:23, "etat"] = "panne"
+    df.loc[15, "duree_reparation_h"] = 4.0  # saisie GMAO sur la ligne de panne
     probas = np.zeros(n)
     probas[12:15] = 0.9  # attrape la panne
     probas[0:2] = 0.9  # fausse alerte

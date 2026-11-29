@@ -120,3 +120,16 @@ def test_table_machines_couvre_la_chaine_une_fois_par_machine():
     assert list(machines["id_machine"]) == [f"GDIZ_TEX_M_{i:02d}" for i in range(1, 51)]
     assert machines.groupby("etape").size().to_dict() == {"Finition": 8, "Filature": 14, "Préparation": 4, "Tissage": 24}
     assert set(machines.columns) >= {"nom_machine", "type_machine", "capacite_m_h", "marge_m", "cout_pieces", "rebut_m"}
+
+
+def test_duree_de_reparation_saisie_sur_la_ligne_de_panne(meteo_horaire_factice):
+    """La durée enregistrée est le nombre de pas passés en panne après la ligne de panne."""
+    contexte = contexte_usine(meteo_horaire_factice, JOURS)
+    machine = Machine("GDIZ_TEX_M_01", "L", contexte)
+    machine.usure_outil[0] = machine.seuil_use
+    df = machine.simuler()
+    pannes = np.flatnonzero(df["panne"] == 1)
+    assert len(pannes) and df["duree_reparation_h"].drop(index=pannes).isna().all()
+    i = pannes[0]
+    apres = (df["etat"].iloc[i + 1 :] != "panne").to_numpy().argmax()
+    assert df["duree_reparation_h"].iat[i] == apres * 0.5

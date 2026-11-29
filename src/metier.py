@@ -55,6 +55,11 @@ def cout_heure_arret(machine: dict) -> float:
     return machine["capacite_m_h"] * machine["marge_m"] + TAUX_TECHNICIEN
 
 
+def duree_facturee_h(duree_reparation_h: float) -> float:
+    """Durée de réparation comptée dans le coût : au moins un pas (une panne en toute fin de données a une durée nulle)."""
+    return max(duree_reparation_h, PAS / pd.Timedelta("1h"))
+
+
 def cout_panne(machine: dict, duree_h: float) -> float:
     """pièces + (production perdue + technicien) × durée réelle d'arrêt + tissu rebuté."""
     return machine["cout_pieces"] + cout_heure_arret(machine) * duree_h + machine["rebut_m"] * COUT_MATIERE
@@ -140,23 +145,13 @@ def evenements(conn: duckdb.DuckDBPyConnection, debut, fin, id_machine: str | No
     """Une ligne par panne : machine, gamme, date, cause, durée réelle de réparation (h), coût (FCFA)."""
     filtre = "AND id_machine = ?" if id_machine else ""
     df = conn.execute(
-        f"""WITH t AS (
-                SELECT id_machine, type_machine AS gamme, timestamp, panne, mode_panne, etat,
-                       SUM(panne) OVER (PARTITION BY id_machine ORDER BY timestamp) AS n
-                FROM {TABLE} WHERE timestamp >= ? AND timestamp < ? {filtre}
-            )
-            SELECT id_machine, ANY_VALUE(gamme) AS gamme,
-                   MIN(timestamp) FILTER (WHERE panne = 1) AS date,
-                   ANY_VALUE(mode_panne) FILTER (WHERE panne = 1) AS cause,
-                   COUNT(*) FILTER (WHERE etat = 'panne' AND panne = 0) * {PAS / pd.Timedelta("1h")} AS duree_h
-            FROM t WHERE n > 0 AND (panne = 1 OR etat = 'panne')
-            GROUP BY id_machine, n
-            HAVING date IS NOT NULL
-            ORDER BY date""",
+        f"""SELECT id_machine, type_machine AS gamme, timestamp AS date, mode_panne AS cause, duree_reparation_h AS duree_h
+            FROM {TABLE} WHERE panne = 1 AND timestamp >= ? AND timestamp < ? {filtre}
+            ORDER BY date, id_machine""",
         [debut, fin] + ([id_machine] if id_machine else []),
     ).fetchdf()
     machines = lire_machines(conn)
-    df["cout"] = [cout_panne(machines[m], max(h, PAS / pd.Timedelta("1h"))) for m, h in zip(df["id_machine"], df["duree_h"])]
+    df["cout"] = [cout_panne(machines[m], duree_facturee_h(h)) for m, h in zip(df["id_machine"], df["duree_h"])]
     return df
 
 

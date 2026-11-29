@@ -9,7 +9,7 @@ import pandas as pd
 
 from src.config import PAS
 from src.donnees import HORIZON, MODES_PANNE_PREDICTIBLES
-from src.metier import COUT_INSPECTION, gain_panne_evitee
+from src.metier import COUT_INSPECTION, duree_facturee_h, gain_panne_evitee
 
 BUDGET_FAUSSES_ALERTES_PAR_MACHINE_JOUR = 0.2  # dérangements inutiles acceptés par l'équipe de maintenance
 PAS_HORIZON = int(HORIZON / PAS)
@@ -94,22 +94,14 @@ def _compter(decoupage: tuple, probas: np.ndarray, seuil: float, pas_horizon: in
     }
 
 
-def duree_reparation_h(df: pd.DataFrame, ligne: int) -> float:
-    """Heures passées en état « panne » après la ligne de panne (comme metier.evenements), au moins un pas."""
-    etats, machine = df["etat"].to_numpy(), df["id_machine"].to_numpy()
-    fin = ligne + 1
-    while fin < len(df) and machine[fin] == machine[ligne] and etats[fin] == "panne":
-        fin += 1
-    return max(fin - ligne - 1, 1) * PAS / pd.Timedelta("1h")
-
-
 def bilan_economique(df: pd.DataFrame, metriques: dict, machines: dict[str, dict]) -> dict:
     """
     Valeur des pannes évitées (durée réelle de chaque réparation), gain net, et coût d'inspection au-delà duquel on perd.
     machines : metier.lire_machines.
     """
     df = df.reset_index(drop=True)
-    valeur = sum(gain_panne_evitee(machines[df["id_machine"].iat[i]], duree_reparation_h(df, i)) for i in metriques["attrapees"])
+    duree, machine = df["duree_reparation_h"].to_numpy(), df["id_machine"].to_numpy()
+    valeur = sum(gain_panne_evitee(machines[machine[i]], duree_facturee_h(duree[i])) for i in metriques["attrapees"])
     fausses = metriques["nb_episodes_fausses_alertes"]
     return {"valeur_pannes_evitees": float(valeur), "gain_net": float(valeur - fausses * COUT_INSPECTION),
             "cout_inspection_rentable": float(valeur / fausses) if fausses else float("inf")}  # fmt: skip

@@ -26,7 +26,15 @@ def test_performance_recente_ne_compte_que_la_periode_recente():
     """Une panne ancienne est ignorée ; la panne récente, précédée d'une alerte, est annoncée."""
     horodatages = pd.date_range("2025-01-01", periods=48 * 90, freq="30min")
     df = pd.DataFrame(
-        {"id_machine": "M1", "type_machine": "M", "timestamp": horodatages, "etat": "marche", "panne": 0, "mode_panne": ""}
+        {
+            "id_machine": "M1",
+            "type_machine": "M",
+            "timestamp": horodatages,
+            "etat": "marche",
+            "panne": 0,
+            "mode_panne": "",
+            "duree_reparation_h": np.nan,
+        }
     )
     df["probabilite_panne"] = 0.01
     for i in (48 * 5, 48 * 80):  # une panne au 5e jour (hors des 60 derniers), une au 80e

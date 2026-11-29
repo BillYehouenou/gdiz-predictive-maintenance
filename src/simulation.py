@@ -237,6 +237,7 @@ class Machine:
         n = self.n
         self.vitesse_rotation, self.couple, self.temperature_process, self.vibration = (np.zeros(n) for _ in range(4))
         self.panne = np.zeros(n, dtype=int)
+        self.duree_reparation = np.full(n, np.nan)  # GMAO : saisie sur la ligne de panne, une fois la machine relancée
         self.mode_panne = np.full(n, "", dtype=object)
         self.etat = np.full(n, "marche", dtype=object)  # marche, arret, delestage, panne, entretien
         self.usure_outil, self.encrassement, self.usure_roulements = (np.zeros(n) for _ in range(3))  # état caché
@@ -329,6 +330,7 @@ class Machine:
         duree = float(np.clip(self.rng.lognormal(mean=np.log(3.0), sigma=1.2), 0.5, 48.0))
         self.etat[index_panne] = "panne"
         fin = self._immobiliser(index_panne, duree, "panne")
+        self.duree_reparation[index_panne] = (fin - index_panne - 1) * PAS_HEURES  # tronquée à la fin des données
         if fin < self.n:
             dernier, cause = fin - 1, self.mode_panne[index_panne]
             if cause == "TWF":
@@ -394,6 +396,7 @@ class Machine:
                 "heures_depuis_maintenance": self.heures_maintenance,
                 "panne": self.panne,
                 "mode_panne": self.mode_panne,
+                "duree_reparation_h": self.duree_reparation,
                 "etat": self.etat,
             }
         )
