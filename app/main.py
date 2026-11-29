@@ -101,8 +101,8 @@ def parc(periode: metier.CodePeriode = "annee"):
 
 
 def _etat(conn: duckdb.DuckDBPyConnection) -> dict:
-    machines = metier.etat_parc(conn, predicteur.threshold)
-    return {"fin_donnees": metier.fin_donnees(conn), "seuil": predicteur.threshold, "machines": machines,
+    machines = metier.etat_parc(conn, predicteur.seuil)
+    return {"fin_donnees": metier.fin_donnees(conn), "seuil": predicteur.seuil, "machines": machines,
             "comptes": dict(Counter(m["statut"] for m in machines))}  # fmt: skip
 
 
@@ -113,7 +113,7 @@ def etat():
 
 
 def _fiche(conn: duckdb.DuckDBPyConnection, id_machine: str) -> dict:
-    fiche = metier.fiche_machine(conn, id_machine, predicteur.threshold)
+    fiche = metier.fiche_machine(conn, id_machine, predicteur.seuil)
     if fiche is None:
         raise HTTPException(status_code=404, detail=f"Machine inconnue : {id_machine}")
     features = calculer_features(_historique(conn, [id_machine]))
@@ -143,7 +143,7 @@ def risque(id_machine: str, jours: int = Query(JOURS_PREDICTIONS, ge=1, le=JOURS
 @router.get("/info", response_model=InfoModele)
 def info_modele():
     """Version et seuil du @champion chargé en mémoire."""
-    return {"model_name": predicteur.nom_modele, "model_version": predicteur.version, "threshold": predicteur.threshold}
+    return {"model_name": predicteur.nom_modele, "model_version": predicteur.version, "seuil": predicteur.seuil}
 
 
 @router.post("/reload", response_model=InfoModele)

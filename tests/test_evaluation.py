@@ -43,11 +43,11 @@ def test_metriques_evenementielles_attrape_panne_avec_episode_precedent():
     probas[10:15] = 0.9  # épisode adjacent à la panne (idx 10-14)
     probas[0:3] = 0.9  # épisode isolé, hors fenêtre pas_horizon=10 -> [5, 15]
 
-    metrics = metriques_evenementielles(df, probas, threshold=0.5, pas_horizon=10)
+    metrics = metriques_evenementielles(df, probas, seuil=0.5, pas_horizon=10)
 
     assert metrics["nb_pannes"] == 1
     assert metrics["nb_attrapees"] == 1
-    assert metrics["recall_evenementiel"] == 1.0
+    assert metrics["rappel_evenementiel"] == 1.0
     assert metrics["nb_episodes"] == 2
     assert metrics["nb_episodes_fausses_alertes"] == 1
     assert metrics["preavis_heures"] == pytest.approx([2.5])
@@ -60,7 +60,7 @@ def test_metriques_evenementielles_alerte_longue_dans_lhorizon_entierement_utile
     probas = np.zeros(n)
     probas[15:25] = 0.9  # deux tranches de 5 pas, toutes deux dans [15, 25]
 
-    metrics = metriques_evenementielles(df, probas, threshold=0.5, pas_horizon=10, pas_max_episode=5)
+    metrics = metriques_evenementielles(df, probas, seuil=0.5, pas_horizon=10, pas_max_episode=5)
 
     assert metrics["nb_episodes"] == 2
     assert metrics["nb_episodes_fausses_alertes"] == 0
@@ -73,11 +73,11 @@ def test_metriques_evenementielles_manque_panne_sans_episode():
     df = _creer_df_machine_unique(n, index_panne=15)
     probas = np.zeros(n)
 
-    metrics = metriques_evenementielles(df, probas, threshold=0.5, pas_horizon=10)
+    metrics = metriques_evenementielles(df, probas, seuil=0.5, pas_horizon=10)
 
     assert metrics["nb_pannes"] == 1
     assert metrics["nb_attrapees"] == 0
-    assert metrics["recall_evenementiel"] == 0.0
+    assert metrics["rappel_evenementiel"] == 0.0
     assert metrics["nb_episodes"] == 0
 
 
@@ -99,7 +99,7 @@ def test_metriques_evenementielles_alerte_permanente_non_notee_parfaite():
     )
     probas = np.ones(n)
 
-    metrics = metriques_evenementielles(df, probas, threshold=0.5, pas_horizon=10)
+    metrics = metriques_evenementielles(df, probas, seuil=0.5, pas_horizon=10)
 
     assert metrics["nb_episodes"] == 10  # un épisode par tranche de 24h (délai de réarmement)
     assert metrics["taux_fausses_alertes_par_machine_jour"] == pytest.approx(1.0, rel=0.01)
@@ -118,25 +118,25 @@ def test_metriques_evenementielles_taux_fausses_alertes_par_machine_jour():
     probas = np.zeros(n)
     probas[0:4] = 0.9  # 1 épisode de 2h, aucune panne -> 1 fausse alerte
 
-    metrics = metriques_evenementielles(df, probas, threshold=0.5, pas_horizon=10)
+    metrics = metriques_evenementielles(df, probas, seuil=0.5, pas_horizon=10)
 
     assert metrics["nb_episodes_fausses_alertes"] == 1
     assert metrics["taux_fausses_alertes_par_machine_jour"] == pytest.approx(0.5, rel=0.05)
 
 
-def test_trouver_seuil_pour_budget_fa_maximise_recall_dans_budget():
-    """Parmi les seuils respectant le budget, celui qui maximise le recall événementiel est choisi."""
+def test_trouver_seuil_pour_budget_fa_maximise_rappel_dans_budget():
+    """Parmi les seuils respectant le budget, celui qui maximise le rappel événementiel est choisi."""
     n = 20
     df = _creer_df_machine_unique(n, index_panne=15)
     probas = np.zeros(n)
     probas[10:15] = 0.6  # épisode adjacent à la panne, alerte à seuil 0.5 mais pas 0.7
 
     meilleur_seuil, meilleures_metriques = trouver_seuil_pour_budget_fa(
-        df, probas, thresholds=np.array([0.5, 0.7]), pas_horizon=10, budget_par_machine_jour=10.0
+        df, probas, seuils=np.array([0.5, 0.7]), pas_horizon=10, budget_par_machine_jour=10.0
     )
 
     assert meilleur_seuil == 0.5
-    assert meilleures_metriques["recall_evenementiel"] == 1.0
+    assert meilleures_metriques["rappel_evenementiel"] == 1.0
 
 
 def test_aucune_alerte_sur_une_machine_qui_ne_tourne_pas():
@@ -146,11 +146,11 @@ def test_aucune_alerte_sur_une_machine_qui_ne_tourne_pas():
     df.loc[0:5, "etat"] = "arret"
     probas = np.zeros(n)
     probas[0:4] = 0.9  # risque élevé pendant l'arrêt : ignoré
-    metrics = metriques_evenementielles(df, probas, threshold=0.5, pas_horizon=10)
+    metrics = metriques_evenementielles(df, probas, seuil=0.5, pas_horizon=10)
     assert metrics["nb_episodes"] == 0
 
 
-def test_precision_et_recall_avec_preavis_utile():
+def test_precision_et_rappel_avec_preavis_utile():
     """Deux pannes attrapées, l'une 1 h avant (trop tard), l'autre 5 h avant ; une fausse alerte."""
     n = 60
     df = _creer_df_machine_unique(n, index_panne=20)
@@ -159,9 +159,9 @@ def test_precision_et_recall_avec_preavis_utile():
     probas[18:20] = 0.9  # 1 h avant la première panne
     probas[40:42] = 0.9  # 5 h avant la seconde
     probas[2:4] = 0.9  # hors de tout horizon : fausse alerte
-    metrics = metriques_evenementielles(df, probas, threshold=0.5, pas_horizon=12)
-    assert metrics["recall_evenementiel"] == 1.0
-    assert metrics["recall_preavis_4h"] == 0.5
+    metrics = metriques_evenementielles(df, probas, seuil=0.5, pas_horizon=12)
+    assert metrics["rappel_evenementiel"] == 1.0
+    assert metrics["rappel_preavis_4h"] == 0.5
     assert metrics["precision_alertes"] == pytest.approx(2 / 3)
 
 
@@ -172,7 +172,7 @@ def test_bilan_economique_valeur_des_pannes_moins_les_inspections():
     probas = np.zeros(n)
     probas[12:15] = 0.9  # attrape la panne
     probas[0:2] = 0.9  # fausse alerte
-    metrics = metriques_evenementielles(df, probas, threshold=0.5, pas_horizon=10)
+    metrics = metriques_evenementielles(df, probas, seuil=0.5, pas_horizon=10)
     bilan = bilan_economique(df, metrics, {"M1": GAMMES["M"]})
     assert bilan["valeur_pannes_evitees"] == pytest.approx(gain_panne_evitee(GAMMES["M"], 4.0))
     assert bilan["gain_net"] == pytest.approx(gain_panne_evitee(GAMMES["M"], 4.0) - COUT_INSPECTION)

@@ -1,6 +1,7 @@
 """
-Le modèle en service : le @champion du registre MLflow avec son seuil, la cause probable d'une alerte (SHAP) et le
-scoring des relevés en marche des 60 derniers jours, écrit dans la table predictions. Usage : python -m src.modele
+Le modèle en service : le @champion du registre MLflow avec son seuil, la cause probable d'une alerte (valeurs SHAP
+calculées par LightGBM) et le scoring des relevés en marche des 60 derniers jours, écrit dans la table predictions.
+Usage : python -m src.modele
 """
 
 import logging
@@ -10,7 +11,6 @@ import mlflow
 import mlflow.sklearn
 import numpy as np
 import pandas as pd
-import shap
 
 from src.config import ALIAS_CHAMPION, CHEMIN_DB, JOURS_PREDICTIONS, NOM_MODELE, TABLE_PREDICTIONS, URI_MLFLOW
 from src.donnees import charger, preparer_X
@@ -31,19 +31,19 @@ class Predicteur:
 
     def __init__(self):
         mlflow.set_tracking_uri(URI_MLFLOW)
-        client = mlflow.MlflowClient()
         try:
+            client = mlflow.MlflowClient()
             version = client.get_model_version_by_alias(NOM_MODELE, ALIAS_CHAMPION)
         except Exception as e:
             raise RuntimeError(f"Aucun @{ALIAS_CHAMPION} dans le registre MLflow ({URI_MLFLOW}) : lancer `make train`.") from e
         self.nom_modele, self.version = NOM_MODELE, str(version.version)
         self.modele = mlflow.sklearn.load_model(f"models:/{NOM_MODELE}@{ALIAS_CHAMPION}")
-        self.threshold = float(client.get_run(str(version.run_id)).data.params["seuil_optimal"])
+        self.seuil = float(client.get_run(str(version.run_id)).data.params["seuil_optimal"])
 
     def predire(self, df: pd.DataFrame) -> pd.DataFrame:
         """df : lignes avec features calculées (src.donnees.calculer_features)."""
         probas = self.modele.predict_proba(preparer_X(df))[:, 1]
-        return pd.DataFrame({"prediction": (probas >= self.threshold).astype(int), "probabilite_panne": probas})
+        return pd.DataFrame({"prediction": (probas >= self.seuil).astype(int), "probabilite_panne": probas})
 
 
 def _valeur(v):
@@ -59,14 +59,18 @@ def famille_de(feature: str) -> str | None:
 class ExplicateurCause:
     def __init__(self, modele_calibre):
         # CalibratedClassifierCV(FrozenEstimator(lgbm)) : on explique le LightGBM sous-jacent
-        self._explainer = shap.TreeExplainer(modele_calibre.estimator.estimator)
+        self._lgbm = modele_calibre.estimator.estimator
+
+    def _contributions(self, X: pd.DataFrame) -> np.ndarray:
+        """Valeurs SHAP exactes (TreeSHAP intégré à LightGBM), en log-odds ; la dernière colonne, valeur de base, est ôtée."""
+        return self._lgbm.predict(X, pred_contrib=True)[:, :-1]
 
     def cause_probable(self, df: pd.DataFrame) -> list[dict]:
         """Par ligne, la famille dont les contributions vers la panne sont les plus fortes (les autres ne comptent pas)."""
         X = preparer_X(df)
         familles = [famille_de(col) for col in X.columns]
         resultats = []
-        for ligne in self._explainer.shap_values(X):
+        for ligne in self._contributions(X):
             scores = dict.fromkeys(FAMILLES_FEATURES, 0.0)
             for famille, valeur in zip(familles, ligne):
                 if famille:
@@ -79,7 +83,7 @@ class ExplicateurCause:
     def contributions(self, ligne: pd.DataFrame, n: int = 4) -> list[dict]:
         """Les n features qui poussent le plus vers la panne sur une ligne : nom, famille, valeur, contribution."""
         X = preparer_X(ligne)
-        top = sorted(zip(X.columns, self._explainer.shap_values(X)[0]), key=lambda kv: kv[1], reverse=True)[:n]
+        top = sorted(zip(X.columns, self._contributions(X)[0]), key=lambda kv: kv[1], reverse=True)[:n]
         return [{"feature": f, "famille": famille_de(f), "valeur": _valeur(X.iloc[0][f]), "contribution": round(float(v), 3)}
                 for f, v in top if v > 0]  # fmt: skip
 
@@ -93,7 +97,7 @@ def scorer(df: pd.DataFrame, predicteur: Predicteur, explicateur: ExplicateurCau
     """df : features calculées, trié par (id_machine, timestamp). Cause probable sur le dernier relevé des machines en alerte."""
     probas = predicteur.predire(df)["probabilite_panne"].to_numpy()
     predictions = df[["id_machine", "timestamp"]].assign(
-        probabilite_panne=probas, niveau=niveaux(probas, predicteur.threshold), cause_principale=None
+        probabilite_panne=probas, niveau=niveaux(probas, predicteur.seuil), cause_principale=None
     )
     dernieres = df.groupby("id_machine", sort=False).tail(1)
     en_alerte = dernieres[predictions.loc[dernieres.index, "niveau"] != "normal"]

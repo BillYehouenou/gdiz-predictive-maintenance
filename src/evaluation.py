@@ -32,7 +32,7 @@ def _episodes_alerte(alertes: np.ndarray, pas_max_episode: int | None = PAS_MAX_
     return [(d, min(d + pas_max_episode - 1, fin)) for debut, fin in episodes for d in range(debut, fin + 1, pas_max_episode)]
 
 
-def metriques_evenementielles(df: pd.DataFrame, probas: np.ndarray, threshold: float, pas_horizon: int,
+def metriques_evenementielles(df: pd.DataFrame, probas: np.ndarray, seuil: float, pas_horizon: int,
                               modes_panne: tuple = MODES_PANNE_PREDICTIBLES,
                               pas_max_episode: int | None = PAS_MAX_EPISODE_DEFAUT) -> dict:  # fmt: skip
     """
@@ -40,7 +40,7 @@ def metriques_evenementielles(df: pd.DataFrame, probas: np.ndarray, threshold: f
     d'alerte chevauche [panne - horizon, panne] ; tous ces épisodes lui reviennent et le préavis court depuis le début
     du premier, borné à l'horizon. Les épisodes associés à aucune panne sont des fausses alertes.
     """
-    return _compter(_decouper_machines(df, probas, modes_panne), probas, threshold, pas_horizon, pas_max_episode)
+    return _compter(_decouper_machines(df, probas, modes_panne), probas, seuil, pas_horizon, pas_max_episode)
 
 
 def _decouper_machines(df: pd.DataFrame, probas: np.ndarray, modes_panne: tuple) -> tuple[list, float, np.ndarray | None]:
@@ -81,8 +81,8 @@ def _compter(decoupage: tuple, probas: np.ndarray, seuil: float, pas_horizon: in
         nb_fausses += len(episodes) - len(associes)
     nb_attrapees = len(attrapees)
     return {
-        "recall_evenementiel": _ratio(nb_attrapees, nb_pannes),
-        "recall_preavis_4h": _ratio(sum(h >= PREAVIS_UTILE_H for h in preavis), nb_pannes),
+        "rappel_evenementiel": _ratio(nb_attrapees, nb_pannes),
+        "rappel_preavis_4h": _ratio(sum(h >= PREAVIS_UTILE_H for h in preavis), nb_pannes),
         "precision_alertes": _ratio(nb_episodes - nb_fausses, nb_episodes),  # part des épisodes utiles
         "nb_pannes": nb_pannes,
         "nb_attrapees": nb_attrapees,
@@ -120,13 +120,13 @@ def grille_seuils(probas_validation: np.ndarray) -> np.ndarray:
     return np.unique(np.quantile(probas_validation, 1 - np.geomspace(0.5, 0.001, 200)))
 
 
-def trouver_seuil_pour_budget_fa(df: pd.DataFrame, probas: np.ndarray, thresholds: np.ndarray, pas_horizon: int,
+def trouver_seuil_pour_budget_fa(df: pd.DataFrame, probas: np.ndarray, seuils: np.ndarray, pas_horizon: int,
                                  budget_par_machine_jour: float, modes_panne: tuple = MODES_PANNE_PREDICTIBLES,
                                  pas_max_episode: int | None = PAS_MAX_EPISODE_DEFAUT) -> tuple[float, dict]:  # fmt: skip
-    """Seuil qui maximise le recall sous le budget de fausses alertes ; à défaut, celui qui en fait le moins."""
+    """Seuil qui maximise le rappel sous le budget de fausses alertes ; à défaut, celui qui en fait le moins."""
     decoupage = _decouper_machines(df, probas, modes_panne)  # une fois pour toute la grille
-    resultats = [(float(t), _compter(decoupage, probas, float(t), pas_horizon, pas_max_episode)) for t in thresholds]
+    resultats = [(float(t), _compter(decoupage, probas, float(t), pas_horizon, pas_max_episode)) for t in seuils]
     dans_budget = [tm for tm in resultats if tm[1]["taux_fausses_alertes_par_machine_jour"] <= budget_par_machine_jour]
     if dans_budget:
-        return max(dans_budget, key=lambda tm: tm[1]["recall_evenementiel"])
+        return max(dans_budget, key=lambda tm: tm[1]["rappel_evenementiel"])
     return min(resultats, key=lambda tm: tm[1]["taux_fausses_alertes_par_machine_jour"])

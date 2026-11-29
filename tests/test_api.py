@@ -62,7 +62,7 @@ def test_info_modele():
     assert r.status_code == 200
     data = r.json()
     assert isinstance(data["model_version"], str)
-    assert 0.0 <= data["threshold"] <= 1.0
+    assert 0.0 <= data["seuil"] <= 1.0
 
 
 def test_recharger_modele():
@@ -70,7 +70,7 @@ def test_recharger_modele():
     assert r.status_code == 200
     data = r.json()
     assert data["status"] == "success"
-    assert 0.0 <= data["threshold"] <= 1.0
+    assert 0.0 <= data["seuil"] <= 1.0
 
 
 def test_parc():

@@ -57,13 +57,13 @@ def performance_recente(df: pd.DataFrame, seuil: float, machines: dict[str, dict
 def main():
     from src.modele import Predicteur  # le seuil vient du @champion, comme pour l'API
 
-    seuil = Predicteur().threshold
+    seuil = Predicteur().seuil
     with duckdb.connect(str(CHEMIN_DB), read_only=True) as conn:
         predictions = conn.execute(f"SELECT id_machine, timestamp, probabilite_panne FROM {TABLE_PREDICTIONS}").fetchdf()
         machines = lire_machines(conn)
     df = charger().merge(predictions, on=["id_machine", "timestamp"], how="left")
     p = performance_recente(df, seuil, machines)
-    utiles = round(p["recall_preavis_4h"] * p["nb_pannes"])
+    utiles = round(p["rappel_preavis_4h"] * p["nb_pannes"])
     print(f"Performance des {JOURS_PREDICTIONS} derniers jours (seuil {seuil:.2%}) :")
     print(f"  {p['nb_attrapees']} pannes prévisibles annoncées sur {p['nb_pannes']}, dont {utiles} avec au moins 4 h de préavis")
     print(

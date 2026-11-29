@@ -45,7 +45,7 @@ def test_niveaux_relatifs_au_seuil():
 
 def test_cause_calculee_seulement_sur_le_dernier_releve_des_machines_en_alerte():
     df = calculer_features(pd.concat([serie_machine("L", n=10), serie_machine("H", n=10)]))
-    predicteur = MagicMock(threshold=0.1)
+    predicteur = MagicMock(seuil=0.1)
     # Machine L en alerte (0.5), machine H saine (0.01)
     predicteur.predire.return_value = pd.DataFrame({"probabilite_panne": np.where(df["id_machine"] == "M_L", 0.5, 0.01)})
     explicateur = MagicMock()
@@ -107,3 +107,12 @@ def test_calibration_sur_log_odds_sans_plancher(jeu_entrainement):
     modele = LGBMLogOdds(n_estimators=20, verbose=-1).fit(X, y)
     calibre = CalibratedClassifierCV(FrozenEstimator(modele), method="sigmoid").fit(X, y)
     assert calibre.predict_proba(X)[:, 1].min() < 0.01
+
+
+def test_contributions_somment_au_score_brut(predicteur, machine_degradee):
+    """Valeurs SHAP de LightGBM : contributions + valeur de base = log-odds du modèle, ligne par ligne."""
+    lgbm, X = predicteur.modele.estimator.estimator, preparer_X(machine_degradee)
+    contributions = ExplicateurCause(predicteur.modele)._contributions(X)
+    base = lgbm.predict(X, pred_contrib=True)[:, -1]
+    assert contributions.shape == X.shape
+    assert np.allclose(contributions.sum(axis=1) + base, lgbm.predict(X, raw_score=True))

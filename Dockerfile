@@ -1,4 +1,4 @@
-# Image de l'API et du pipeline (données, entraînement, scoring) ; les données vivent dans un volume, le modèle dans MLflow
+# Image du projet : au démarrage, données, entraînement et scoring s'ils manquent (volume data/), puis l'API
 FROM python:3.11-slim
 
 WORKDIR /app
@@ -14,9 +14,9 @@ RUN uv sync --frozen --no-dev --no-install-project --no-cache
 
 COPY . .
 
-# data/raw appartient à appuser : le volume des données en hérite à sa création
-RUN mkdir -p data/raw && useradd --create-home appuser && chown -R appuser:appuser /app
+# data/ appartient à appuser : le volume des données en hérite à sa création
+RUN mkdir -p data && useradd --create-home appuser && chown -R appuser:appuser /app
 USER appuser
 
 EXPOSE 8000
-CMD [".venv/bin/uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD .venv/bin/python -m src.demarrer --preparer && exec .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000

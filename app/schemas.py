@@ -37,7 +37,7 @@ class ReponsePrediction(BaseModel):
 class InfoModele(BaseModel):
     model_name: str
     model_version: str = Field(description="Version @champion chargée en mémoire")
-    threshold: float = Field(description="Seuil d'alerte enregistré avec ce modèle")
+    seuil: float = Field(description="Seuil d'alerte enregistré avec ce modèle")
     status: str = "success"
 
 

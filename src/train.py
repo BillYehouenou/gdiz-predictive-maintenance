@@ -16,7 +16,7 @@ from sklearn.calibration import CalibratedClassifierCV
 from sklearn.frozen import FrozenEstimator
 from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score
 
-from src.config import ALIAS_CHAMPION, CIBLE, NOM_EXPERIENCE, NOM_MODELE, URI_MLFLOW
+from src.config import ALIAS_CHAMPION, ARTEFACTS_MLFLOW, CIBLE, DONNEES, NOM_EXPERIENCE, NOM_MODELE, URI_MLFLOW
 from src.donnees import DATE_TEST, DATE_VALIDATION, HORIZON, MACHINES_RESERVEES, charger, decouper, preparer_X
 from src.evaluation import (
     BUDGET_FAUSSES_ALERTES_PAR_MACHINE_JOUR,
@@ -70,20 +70,20 @@ def entrainer(df: pd.DataFrame, machines: dict[str, dict]) -> tuple[CalibratedCl
     cible, probas_marche = test.loc[en_marche, CIBLE], probas[en_marche]
     metriques = {
         "gain_net_validation": bilan_economique(validation, evenements_validation, machines)["gain_net"],
-        **{k: evenements[k] for k in ("recall_evenementiel", "recall_preavis_4h", "precision_alertes")},
+        **{k: evenements[k] for k in ("rappel_evenementiel", "rappel_preavis_4h", "precision_alertes")},
         "taux_fausses_alertes_par_machine_jour": evenements["taux_fausses_alertes_par_machine_jour"],
         "gain_net_fcfa": bilan["gain_net"],
         "cout_inspection_rentable_fcfa": min(bilan["cout_inspection_rentable"], 1e9),  # infini sans fausse alerte
-        "n_failures_test": evenements["nb_pannes"],
-        "n_caught_test": evenements["nb_attrapees"],
+        "nb_pannes_test": evenements["nb_pannes"],
+        "nb_attrapees_test": evenements["nb_attrapees"],
         "preavis_median_h": float(np.median(evenements["preavis_heures"])) if evenements["preavis_heures"] else 0.0,
-        "recall_machines_reservees": metriques_evenementielles(test[reservees], probas[reservees], seuil, PAS_HORIZON)[
-            "recall_evenementiel"
+        "rappel_machines_reservees": metriques_evenementielles(test[reservees], probas[reservees], seuil, PAS_HORIZON)[
+            "rappel_evenementiel"
         ],
         "pr_auc": average_precision_score(cible, probas_marche),
         "roc_auc": roc_auc_score(cible, probas_marche),
-        "brier_score_raw": brier_score_loss(cible, modele.predict_proba(preparer_X(test[en_marche]))[:, 1]),
-        "brier_score_calibrated": brier_score_loss(cible, probas_marche),
+        "brier_brut": brier_score_loss(cible, modele.predict_proba(preparer_X(test[en_marche]))[:, 1]),
+        "brier_calibre": brier_score_loss(cible, probas_marche),
     }
     return calibre, seuil, metriques
 
@@ -104,7 +104,10 @@ def promouvoir_si_meilleur(client: mlflow.MlflowClient, version: str, score: flo
 
 
 def main():
+    DONNEES.mkdir(exist_ok=True)
     mlflow.set_tracking_uri(URI_MLFLOW)
+    if mlflow.get_experiment_by_name(NOM_EXPERIENCE) is None:
+        mlflow.create_experiment(NOM_EXPERIENCE, artifact_location=ARTEFACTS_MLFLOW)
     mlflow.set_experiment(NOM_EXPERIENCE)
     with connexion() as conn:
         machines = lire_machines(conn)
@@ -118,7 +121,7 @@ def main():
             "date_validation": str(DATE_VALIDATION.date()), "date_test": str(DATE_TEST.date()),
         })  # fmt: skip
         mlflow.log_metrics(metriques)
-        info = mlflow.sklearn.log_model(sk_model=calibre, name="model_pipeline", registered_model_name=NOM_MODELE)
+        info = mlflow.sklearn.log_model(sk_model=calibre, name="modele", registered_model_name=NOM_MODELE)
     promouvoir_si_meilleur(mlflow.MlflowClient(), info.registered_model_version, metriques[METRIQUE_PROMOTION])
     for nom, valeur in metriques.items():
         print(f"{nom}: {valeur:.4f}" if isinstance(valeur, float) else f"{nom}: {valeur}")
