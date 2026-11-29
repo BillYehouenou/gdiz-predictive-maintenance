@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from src.config import ALIAS_CHAMPION, CHEMIN_DB, JOURS_PREDICTIONS, NOM_MODELE, TABLE_PREDICTIONS, URI_MLFLOW
-from src.donnees import charger, preparer_X
+from src.donnees import charger, derniere_date, preparer_X
 
 logger = logging.getLogger(__name__)
 
@@ -110,8 +110,10 @@ def scorer(df: pd.DataFrame, predicteur: Predicteur, explicateur: ExplicateurCau
 
 def main():
     predicteur = Predicteur()
-    df = charger()  # features calculées sur tout l'historique, puis seule la fenêtre affichée est scorée
-    recent = df["timestamp"] > df["timestamp"].max() - pd.Timedelta(days=JOURS_PREDICTIONS)
+    fin = derniere_date()
+    debut = fin - pd.Timedelta(days=JOURS_PREDICTIONS)
+    df = charger(fenetres=[(debut, fin)])  # la fenêtre affichée et les 24 h qui la précèdent
+    recent = df["timestamp"] > debut
     df = df[recent & (df["etat"] == "marche")].reset_index(drop=True)  # une machine arrêtée n'est pas notée
     predictions = scorer(df, predicteur, ExplicateurCause(predicteur.modele))
     with duckdb.connect(str(CHEMIN_DB)) as conn:

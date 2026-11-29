@@ -70,10 +70,20 @@ def preparer_X(df: pd.DataFrame) -> pd.DataFrame:
     return X
 
 
-def charger(chemin: pathlib.Path = CHEMIN_DB) -> pd.DataFrame:
-    """Télémétrie complète, features glissantes et cible calculées."""
+def derniere_date(chemin: pathlib.Path = CHEMIN_DB) -> pd.Timestamp:
     with duckdb.connect(str(chemin), read_only=True) as conn:
-        df = conn.execute(f"SELECT * FROM {TABLE}").fetchdf()
+        return pd.Timestamp(conn.execute(f"SELECT MAX(timestamp) FROM {TABLE}").fetchone()[0])  # type: ignore[index]
+
+
+def charger(chemin: pathlib.Path = CHEMIN_DB, fenetres: list[tuple[pd.Timestamp, pd.Timestamp]] | None = None) -> pd.DataFrame:
+    """
+    Télémétrie, features glissantes et cible calculées : tout l'historique, ou seulement les fenêtres ]début, fin]
+    demandées, précédées chacune des 24 h dont leurs features ont besoin.
+    """
+    filtre = " OR ".join("(timestamp > ? AND timestamp <= ?)" for _ in fenetres or [])
+    bornes = [b for debut, fin in fenetres or [] for b in (debut - HISTORIQUE, fin)]
+    with duckdb.connect(str(chemin), read_only=True) as conn:
+        df = conn.execute(f"SELECT * FROM {TABLE}" + (f" WHERE {filtre}" if filtre else ""), bornes).fetchdf()
     logger.info(f"{len(df):,} lignes chargées depuis {chemin.name}.")
     signaler_anomalies(df)
     df = calculer_features(df)

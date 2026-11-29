@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from src.config import CHEMIN_DB, JOURS_PREDICTIONS, TABLE_PREDICTIONS
-from src.donnees import charger
+from src.donnees import charger, derniere_date
 from src.evaluation import PAS_HORIZON, bilan_economique, metriques_evenementielles
 from src.metier import lire_machines
 
@@ -61,7 +61,11 @@ def main():
     with duckdb.connect(str(CHEMIN_DB), read_only=True) as conn:
         predictions = conn.execute(f"SELECT id_machine, timestamp, probabilite_panne FROM {TABLE_PREDICTIONS}").fetchdf()
         machines = lire_machines(conn)
-    df = charger().merge(predictions, on=["id_machine", "timestamp"], how="left")
+    # Seules les deux périodes comparées sont chargées : les 60 derniers jours et les mêmes 30 jours un an plus tôt
+    fin = derniere_date()
+    il_y_a_un_an = fin - pd.DateOffset(years=1)
+    fenetres = [(fin - pd.Timedelta(days=JOURS_PREDICTIONS), fin), (il_y_a_un_an - pd.Timedelta(days=30), il_y_a_un_an)]
+    df = charger(fenetres=fenetres).merge(predictions, on=["id_machine", "timestamp"], how="left")
     p = performance_recente(df, seuil, machines)
     utiles = round(p["rappel_preavis_4h"] * p["nb_pannes"])
     print(f"Performance des {JOURS_PREDICTIONS} derniers jours (seuil {seuil:.2%}) :")
