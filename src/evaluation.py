@@ -89,10 +89,13 @@ def duree_reparation_h(df: pd.DataFrame, ligne: int) -> float:
     return max(fin - ligne - 1, 1) * PAS / pd.Timedelta("1h")
 
 
-def bilan_economique(df: pd.DataFrame, metriques: dict) -> dict:
-    """Valeur des pannes évitées (durée réelle de chaque réparation), gain net, et coût d'inspection au-delà duquel on perd."""
+def bilan_economique(df: pd.DataFrame, metriques: dict, machines: dict[str, dict]) -> dict:
+    """
+    Valeur des pannes évitées (durée réelle de chaque réparation), gain net, et coût d'inspection au-delà duquel on perd.
+    machines : metier.lire_machines.
+    """
     df = df.reset_index(drop=True)
-    valeur = sum(gain_panne_evitee(df["type_machine"].iat[i], duree_reparation_h(df, i)) for i in metriques["attrapees"])
+    valeur = sum(gain_panne_evitee(machines[df["id_machine"].iat[i]], duree_reparation_h(df, i)) for i in metriques["attrapees"])
     fausses = metriques["nb_episodes_fausses_alertes"]
     return {"valeur_pannes_evitees": float(valeur), "gain_net": float(valeur - fausses * COUT_INSPECTION),
             "cout_inspection_rentable": float(valeur / fausses) if fausses else float("inf")}  # fmt: skip

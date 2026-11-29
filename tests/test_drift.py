@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 
 from src.drift import VARIABLES, performance_recente, psi, verifier_derive
+from src.simulation import GAMMES
 
 
 def test_psi_faible_si_identiques_eleve_si_decalees():
@@ -31,6 +32,6 @@ def test_performance_recente_ne_compte_que_la_periode_recente():
     for i in (48 * 5, 48 * 80):  # une panne au 5e jour (hors des 60 derniers), une au 80e
         df.loc[i, ["panne", "mode_panne", "etat"]] = [1, "TWF", "panne"]
     df.loc[48 * 80 - 20 : 48 * 80 - 1, "probabilite_panne"] = 0.5
-    p = performance_recente(df, seuil=0.1, jours=60)
+    p = performance_recente(df, seuil=0.1, machines={"M1": GAMMES["M"]}, jours=60)
     assert (p["nb_pannes"], p["nb_attrapees"]) == (1, 1)
     assert p["nb_episodes_fausses_alertes"] == 0

@@ -1,36 +1,21 @@
 """
-Le métier : chaîne de production, coûts et règles du superviseur (hypothèses de projet, lisibles et testées), puis les
-calculs servis au tableau de bord depuis DuckDB : indicateurs par période, pannes, état du parc, fiche machine.
+Le métier : coûts et règles du superviseur (hypothèses de projet, lisibles et testées), puis les calculs servis au
+tableau de bord depuis DuckDB : indicateurs par période, pannes, état du parc, fiche machine. La description de l'usine
+(étape, gamme et économie de chaque machine) vient de la table machines, écrite par la simulation.
 """
 
+from collections import Counter
 from datetime import timedelta
 from functools import lru_cache
-from typing import Any, Literal, get_args
+from typing import Literal, get_args
 
 import duckdb
 import pandas as pd
 
-from src.config import CHEMIN_DB, PAS, TABLE, TABLE_PREDICTIONS
+from src.config import CHEMIN_DB, PAS, TABLE, TABLE_MACHINES, TABLE_PREDICTIONS
 from src.donnees import DATE_TEST
 
-# Chaîne de production : la criticité vient de la part de production perdue quand une machine s'arrête
-CHAINE: list[dict[str, Any]] = [
-    {"etape": "Préparation", "machine": "Cardeuse", "ids": [4, 11, 20, 37]},
-    {"etape": "Filature", "machine": "Continu à filer", "ids": [1, 5, 7, 12, 16, 19, 22, 25, 28, 31, 34, 39, 43, 47]},
-    {"etape": "Tissage", "machine": "Métier à tisser",
-     "ids": [2, 3, 6, 9, 10, 13, 14, 17, 18, 21, 23, 24, 27, 29, 32, 35, 36, 38, 40, 42, 44, 45, 48, 49]},
-    {"etape": "Finition", "machine": "Rameuse", "ids": [8, 15, 26, 30, 33, 41, 46, 50]},
-]  # fmt: skip
-_ETAPE = {n: etape for etape in CHAINE for n in etape["ids"]}
-_PERTE_MAX = max(1 / len(etape["ids"]) for etape in CHAINE)
-
-# Coûts (FCFA) : production perdue par heure d'arrêt, pièces par panne, tissu rebuté au crash
-TAUX_TECHNICIEN, COUT_MATIERE = 3_250, 800  # par heure, par mètre
-GAMMES: dict[str, dict[str, Any]] = {
-    "L": {"capacite_m_h": 15, "marge_m": 400, "pieces": 25_000, "rebut_m": 5},
-    "M": {"capacite_m_h": 20, "marge_m": 500, "pieces": 50_000, "rebut_m": 8},
-    "H": {"capacite_m_h": 35, "marge_m": 650, "pieces": 120_000, "rebut_m": 15},
-}
+TAUX_TECHNICIEN, COUT_MATIERE = 3_250, 800  # FCFA par heure, par mètre de tissu
 # Valeur du modèle : une panne annoncée devient un arrêt planifié court, sans rebut ; une alerte coûte une inspection
 DUREE_INTERVENTION_PLANIFIEE_H, COUT_INSPECTION = 2.0, TAUX_TECHNICIEN  # une heure de technicien, machine en marche
 
@@ -45,28 +30,32 @@ CAPTEURS_FICHE = {  # colonne : libellé, unité, sens de l'alerte
 }
 
 
-def nom_machine(id_machine: str) -> str:
-    return _ETAPE[int(id_machine[-2:])]["machine"]
+def lire_machines(conn: duckdb.DuckDBPyConnection) -> dict[str, dict]:
+    """
+    Table machines par id_machine, avec la criticité : part de la production perdue si la machine s'arrête
+    (1 / machines de son étape), ramenée sur 10 pour l'étape la plus exposée.
+    """
+    machines = conn.execute(f"SELECT * FROM {TABLE_MACHINES}").fetchdf().set_index("id_machine").to_dict("index")
+    par_etape = Counter(m["etape"] for m in machines.values())
+    perte_max = max(1 / n for n in par_etape.values())
+    for m in machines.values():
+        m["criticite"] = round(1 / par_etape[m["etape"]] / perte_max * 10, 1)
+    return machines
 
 
-def criticite(id_machine: str) -> float:
-    """Part de la production perdue si la machine s'arrête (1 / machines de son étape), ramenée sur 10."""
-    return round(1 / len(_ETAPE[int(id_machine[-2:])]["ids"]) / _PERTE_MAX * 10, 1)
+def cout_heure_arret(machine: dict) -> float:
+    return machine["capacite_m_h"] * machine["marge_m"] + TAUX_TECHNICIEN
 
 
-def cout_heure_arret(gamme: str) -> float:
-    return GAMMES[gamme]["capacite_m_h"] * GAMMES[gamme]["marge_m"] + TAUX_TECHNICIEN
-
-
-def cout_panne(gamme: str, duree_h: float) -> float:
+def cout_panne(machine: dict, duree_h: float) -> float:
     """pièces + (production perdue + technicien) × durée réelle d'arrêt + tissu rebuté."""
-    g = GAMMES[gamme]
-    return g["pieces"] + cout_heure_arret(gamme) * duree_h + g["rebut_m"] * COUT_MATIERE
+    return machine["cout_pieces"] + cout_heure_arret(machine) * duree_h + machine["rebut_m"] * COUT_MATIERE
 
 
-def gain_panne_evitee(gamme: str, duree_h: float) -> float:
+def gain_panne_evitee(machine: dict, duree_h: float) -> float:
     """Coût de la panne subie moins celui de l'intervention planifiée qui la remplace (pièces payées dans les deux cas)."""
-    return cout_panne(gamme, duree_h) - (GAMMES[gamme]["pieces"] + cout_heure_arret(gamme) * DUREE_INTERVENTION_PLANIFIEE_H)
+    planifiee = machine["cout_pieces"] + cout_heure_arret(machine) * DUREE_INTERVENTION_PLANIFIEE_H
+    return cout_panne(machine, duree_h) - planifiee
 
 
 def sante(risque: float) -> int:
@@ -148,7 +137,8 @@ def evenements(conn: duckdb.DuckDBPyConnection, debut, fin, id_machine: str | No
             ORDER BY date""",
         [debut, fin] + ([id_machine] if id_machine else []),
     ).fetchdf()
-    df["cout"] = [cout_panne(g, max(h, PAS / pd.Timedelta("1h"))) for g, h in zip(df["gamme"], df["duree_h"])]
+    machines = lire_machines(conn)
+    df["cout"] = [cout_panne(machines[m], max(h, PAS / pd.Timedelta("1h"))) for m, h in zip(df["id_machine"], df["duree_h"])]
     return df
 
 
@@ -216,16 +206,16 @@ def etat_parc(conn: duckdb.DuckDBPyConnection, seuil: float, id_machine: str | N
             ORDER BY t.id_machine""",
         [id_machine] if id_machine else [],
     ).fetchdf()
-    machines = []
+    fiches, machines = lire_machines(conn), []
     for r in df.itertuples():
-        crit = criticite(r.id_machine)
+        crit = fiches[r.id_machine]["criticite"]
         st = statut(r.niveau, r.etat)
         risque = float(r.probabilite_panne) if pd.notna(r.probabilite_panne) else 0.0
         machines.append(
             {
                 "id_machine": r.id_machine,
                 "numero": r.id_machine[-2:],
-                "nom": nom_machine(r.id_machine),
+                "nom": fiches[r.id_machine]["nom_machine"],
                 "gamme": r.gamme,
                 "statut": st,
                 "risque": risque,

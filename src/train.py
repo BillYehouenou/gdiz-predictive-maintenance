@@ -26,7 +26,7 @@ from src.evaluation import (
     metriques_evenementielles,
     trouver_seuil_pour_budget_fa,
 )
-from src.metier import COUT_INSPECTION, DUREE_INTERVENTION_PLANIFIEE_H
+from src.metier import COUT_INSPECTION, DUREE_INTERVENTION_PLANIFIEE_H, connexion, lire_machines
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +48,7 @@ def nouveau_modele() -> LGBMLogOdds:
     return LGBMLogOdds(**HYPERPARAMETRES_LIGHTGBM, random_state=42, n_jobs=-1, verbose=-1)
 
 
-def entrainer(df: pd.DataFrame) -> tuple[CalibratedClassifierCV, float, dict]:
+def entrainer(df: pd.DataFrame, machines: dict[str, dict]) -> tuple[CalibratedClassifierCV, float, dict]:
     train, validation, test = decouper(df)
     logger.info(f"Train {len(train):,} | validation {len(validation):,} | test {len(test):,} lignes")
     # Le modèle n'apprend et ne note que les machines en marche : à l'arrêt, les capteurs tombent à zéro
@@ -64,12 +64,12 @@ def entrainer(df: pd.DataFrame) -> tuple[CalibratedClassifierCV, float, dict]:
 
     probas = calibre.predict_proba(preparer_X(test))[:, 1]
     evenements = metriques_evenementielles(test, probas, seuil, PAS_HORIZON)
-    bilan = bilan_economique(test, evenements)
+    bilan = bilan_economique(test, evenements, machines)
     reservees = test["id_machine"].isin(MACHINES_RESERVEES).to_numpy()
     en_marche = (test["etat"] == "marche").to_numpy()
     cible, probas_marche = test.loc[en_marche, CIBLE], probas[en_marche]
     metriques = {
-        "gain_net_validation": bilan_economique(validation, evenements_validation)["gain_net"],
+        "gain_net_validation": bilan_economique(validation, evenements_validation, machines)["gain_net"],
         **{k: evenements[k] for k in ("recall_evenementiel", "recall_preavis_4h", "precision_alertes")},
         "taux_fausses_alertes_par_machine_jour": evenements["taux_fausses_alertes_par_machine_jour"],
         "gain_net_fcfa": bilan["gain_net"],
@@ -106,7 +106,9 @@ def promouvoir_si_meilleur(client: mlflow.MlflowClient, version: str, score: flo
 def main():
     mlflow.set_tracking_uri(URI_MLFLOW)
     mlflow.set_experiment(NOM_EXPERIENCE)
-    calibre, seuil, metriques = entrainer(charger())
+    with connexion() as conn:
+        machines = lire_machines(conn)
+    calibre, seuil, metriques = entrainer(charger(), machines)
     with mlflow.start_run(run_name="lightgbm_entrainement"):
         mlflow.log_params({
             "modele": "lightgbm", **HYPERPARAMETRES_LIGHTGBM,

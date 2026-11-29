@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.simulation import DATE_DEBUT, Machine, au_pas, contexte_usine, defaillances_capteurs
+from src.simulation import DATE_DEBUT, Machine, au_pas, contexte_usine, defaillances_capteurs, table_machines
 
 
 @pytest.fixture
@@ -113,3 +113,10 @@ def test_etat_suit_les_arrets(meteo_horaire_factice):
     assert (df.loc[df["panne"] == 1, "etat"] == "panne").all()
     marche = df.iloc[1:]  # la ligne 0 est l'état initial
     assert (marche.loc[marche["etat"] == "marche", "vitesse_rotation"] > 0).all()
+
+
+def test_table_machines_couvre_la_chaine_une_fois_par_machine():
+    machines = table_machines()
+    assert list(machines["id_machine"]) == [f"GDIZ_TEX_M_{i:02d}" for i in range(1, 51)]
+    assert machines.groupby("etape").size().to_dict() == {"Finition": 8, "Filature": 14, "Préparation": 4, "Tissage": 24}
+    assert set(machines.columns) >= {"nom_machine", "type_machine", "capacite_m_h", "marge_m", "cout_pieces", "rebut_m"}

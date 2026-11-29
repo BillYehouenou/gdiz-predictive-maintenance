@@ -9,6 +9,7 @@ import pytest
 
 from src.evaluation import _episodes_alerte, bilan_economique, metriques_evenementielles, trouver_seuil_pour_budget_fa
 from src.metier import COUT_INSPECTION, gain_panne_evitee
+from src.simulation import GAMMES
 
 
 @pytest.mark.parametrize(
@@ -172,6 +173,6 @@ def test_bilan_economique_valeur_des_pannes_moins_les_inspections():
     probas[12:15] = 0.9  # attrape la panne
     probas[0:2] = 0.9  # fausse alerte
     metrics = metriques_evenementielles(df, probas, threshold=0.5, pas_horizon=10)
-    bilan = bilan_economique(df, metrics)
-    assert bilan["valeur_pannes_evitees"] == pytest.approx(gain_panne_evitee("M", 4.0))
-    assert bilan["gain_net"] == pytest.approx(gain_panne_evitee("M", 4.0) - COUT_INSPECTION)
+    bilan = bilan_economique(df, metrics, {"M1": GAMMES["M"]})
+    assert bilan["valeur_pannes_evitees"] == pytest.approx(gain_panne_evitee(GAMMES["M"], 4.0))
+    assert bilan["gain_net"] == pytest.approx(gain_panne_evitee(GAMMES["M"], 4.0) - COUT_INSPECTION)

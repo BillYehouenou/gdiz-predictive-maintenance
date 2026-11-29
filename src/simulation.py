@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 # --- Configuration -------------------------------------------------------------------------------------------------
 
-TABLE_TELEMETRIE = "telemetrie"
+TABLE_TELEMETRIE, TABLE_MACHINES = "telemetrie", "machines"
 GRAINE = 42
 DATE_DEBUT = pd.Timestamp("2024-01-01")  # début de la météo versionnée
 DUREE_JOURS = 730  # 2 cycles Harmattan
@@ -25,6 +25,23 @@ PAS_MINUTES = 30
 PAS_HEURES = PAS_MINUTES / 60
 IDS_MACHINES = [f"GDIZ_TEX_M_{i:02d}" for i in range(1, 51)]
 GAMMES_MACHINES = ["L", "M", "H"]  # attribuées à tour de rôle
+
+# Chaîne de production : étape --> machine et numéros ; la criticité en découle (part de production perdue à l'arrêt)
+CHAINE = {
+    "Préparation": ("Cardeuse", [4, 11, 20, 37]),
+    "Filature": ("Continu à filer", [1, 5, 7, 12, 16, 19, 22, 25, 28, 31, 34, 39, 43, 47]),
+    "Tissage": (
+        "Métier à tisser",
+        [2, 3, 6, 9, 10, 13, 14, 17, 18, 21, 23, 24, 27, 29, 32, 35, 36, 38, 40, 42, 44, 45, 48, 49],
+    ),
+    "Finition": ("Rameuse", [8, 15, 26, 30, 33, 41, 46, 50]),
+}
+# Économie de chaque gamme (FCFA) : production par heure, marge par mètre, pièces par panne, tissu rebuté au crash
+GAMMES = {
+    "L": {"capacite_m_h": 15, "marge_m": 400, "cout_pieces": 25_000, "rebut_m": 5},
+    "M": {"capacite_m_h": 20, "marge_m": 500, "cout_pieces": 50_000, "rebut_m": 8},
+    "H": {"capacite_m_h": 35, "marge_m": 650, "cout_pieces": 120_000, "rebut_m": 15},
+}
 
 # Usure outil (%) : ~12 à 16 pannes par machine sur 2 ans
 INCREMENT_USURE_BASE, PLAGE_USURE_INITIALE = 0.011, (10, 70)
@@ -426,21 +443,34 @@ def defaillances_capteurs(df: pd.DataFrame) -> pd.DataFrame:
 # --- Génération et enregistrement ---------------------------------------------------------------------------------
 
 
+def table_machines() -> pd.DataFrame:
+    """Une ligne par machine : nom, étape de la chaîne, gamme et son économie (recopiée, sans jointure à faire)."""
+    etapes = {n: (etape, nom) for etape, (nom, numeros) in CHAINE.items() for n in numeros}
+    lignes = []
+    for i, id_machine in enumerate(IDS_MACHINES):
+        etape, nom = etapes[int(id_machine[-2:])]
+        gamme = GAMMES_MACHINES[i % 3]
+        lignes.append({"id_machine": id_machine, "nom_machine": nom, "etape": etape, "type_machine": gamme, **GAMMES[gamme]})
+    return pd.DataFrame(lignes)
+
+
 def generer(chemin_db: pathlib.Path, jours: int = DUREE_JOURS) -> pd.DataFrame:
     """Simule le parc et écrit la télémétrie dans la base DuckDB `chemin_db`."""
     contexte = contexte_usine(lire_meteo(), jours)
     machines = [Machine(m, GAMMES_MACHINES[i % 3], contexte).simuler() for i, m in enumerate(IDS_MACHINES)]
     df = pd.concat(machines, ignore_index=True).merge(contexte, on="timestamp", how="left", validate="many_to_one")
     df = defaillances_capteurs(df)
-    ecrire(df, chemin_db)
+    ecrire(df, table_machines(), chemin_db)
     logger.info(f"Dataset généré : {len(IDS_MACHINES)} machines, {jours} jours, {int(df['panne'].sum())} pannes.")
     return df
 
 
-def ecrire(df: pd.DataFrame, chemin_db: pathlib.Path):
+def ecrire(df: pd.DataFrame, machines: pd.DataFrame, chemin_db: pathlib.Path):
     chemin_db.parent.mkdir(parents=True, exist_ok=True)
     with duckdb.connect(str(chemin_db)) as conn:
         conn.register("df_telemetrie", df)
+        conn.register("df_machines", machines)
+        conn.execute(f"CREATE OR REPLACE TABLE {TABLE_MACHINES} AS SELECT * FROM df_machines")
         conn.execute(f"CREATE OR REPLACE TABLE {TABLE_TELEMETRIE} AS SELECT * FROM df_telemetrie")
         conn.execute(f"CREATE INDEX idx_machine_time ON {TABLE_TELEMETRIE}(id_machine, timestamp)")
 

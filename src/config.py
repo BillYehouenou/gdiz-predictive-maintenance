@@ -5,11 +5,12 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.simulation import TABLE_MACHINES as TABLE_MACHINES
 from src.simulation import TABLE_TELEMETRIE
 
 RACINE = Path(__file__).resolve().parent.parent
 CHEMIN_DB: Path = RACINE / "data" / "raw" / "gdiz_maintenance.db"
-TABLE, TABLE_PREDICTIONS = TABLE_TELEMETRIE, "predictions"  # la télémétrie est écrite par la simulation
+TABLE, TABLE_PREDICTIONS = TABLE_TELEMETRIE, "predictions"  # télémétrie et machines écrites par la simulation
 PAS = pd.Timedelta("30min")
 JOURS_PREDICTIONS = 60  # seuls les 60 derniers jours sont scorés : dernier risque et courbe de la fiche machine
 CIBLE = "cible_h120_predictible"

@@ -12,6 +12,7 @@ import pandas as pd
 from src.config import CHEMIN_DB, JOURS_PREDICTIONS, TABLE_PREDICTIONS
 from src.donnees import charger
 from src.evaluation import PAS_HORIZON, bilan_economique, metriques_evenementielles
+from src.metier import lire_machines
 
 # Mesures des machines ; les compteurs (heures d'outil, de maintenance) grandissent avec le temps et dériveraient toujours
 VARIABLES = ["vibration", "temperature_process", "concentration_poussiere", "vibration_max_24h", "temperature_process_max_24h"]
@@ -46,11 +47,11 @@ def verifier_derive(df: pd.DataFrame, jours: int = 30) -> pd.DataFrame:
     return pd.DataFrame(lignes)
 
 
-def performance_recente(df: pd.DataFrame, seuil: float, jours: int = JOURS_PREDICTIONS) -> dict:
+def performance_recente(df: pd.DataFrame, seuil: float, machines: dict[str, dict], jours: int = JOURS_PREDICTIONS) -> dict:
     """df : télémétrie avec probabilite_panne (vide hors marche). Mêmes mesures qu'au test, sur la période récente."""
     recent = df[df["timestamp"] > df["timestamp"].max() - pd.Timedelta(days=jours)].reset_index(drop=True)
     metriques = metriques_evenementielles(recent, recent["probabilite_panne"].fillna(0.0).to_numpy(), seuil, PAS_HORIZON)
-    return metriques | bilan_economique(recent, metriques)
+    return metriques | bilan_economique(recent, metriques, machines)
 
 
 def main():
@@ -59,8 +60,9 @@ def main():
     seuil = Predicteur().threshold
     with duckdb.connect(str(CHEMIN_DB), read_only=True) as conn:
         predictions = conn.execute(f"SELECT id_machine, timestamp, probabilite_panne FROM {TABLE_PREDICTIONS}").fetchdf()
+        machines = lire_machines(conn)
     df = charger().merge(predictions, on=["id_machine", "timestamp"], how="left")
-    p = performance_recente(df, seuil)
+    p = performance_recente(df, seuil, machines)
     utiles = round(p["recall_preavis_4h"] * p["nb_pannes"])
     print(f"Performance des {JOURS_PREDICTIONS} derniers jours (seuil {seuil:.2%}) :")
     print(f"  {p['nb_attrapees']} pannes prévisibles annoncées sur {p['nb_pannes']}, dont {utiles} avec au moins 4 h de préavis")

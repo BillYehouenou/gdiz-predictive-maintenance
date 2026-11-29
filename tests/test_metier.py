@@ -2,7 +2,8 @@ import pandas as pd
 import pytest
 
 from src import metier
-from src.metier import CHAINE, cout_heure_arret, cout_panne, criticite, nom_machine, sante, statut, zone
+from src.metier import cout_heure_arret, cout_panne, lire_machines, sante, statut, zone
+from src.simulation import GAMMES
 
 
 @pytest.fixture(scope="module")
@@ -37,8 +38,9 @@ def test_evenements_duree_issue_de_l_etat(conn):
     ev = metier.evenements(conn, "2025-01-01", "2026-01-01", "GDIZ_TEX_M_20")
     assert len(ev) >= 1
     assert set(ev["cause"]) <= {"TWF", "HDF", "OSF", "PWF", "RNF"}
+    machine = lire_machines(conn)["GDIZ_TEX_M_20"]
     for _, e in ev.iterrows():
-        assert e["cout"] == pytest.approx(cout_panne("M", e["duree_h"]))
+        assert e["cout"] == pytest.approx(cout_panne(machine, e["duree_h"]))
 
 
 def test_etat_parc(conn):
@@ -55,21 +57,19 @@ def test_fiche_machine(conn):
     assert metier.fiche_machine(conn, "INCONNUE", seuil=0.029) is None
 
 
-def test_chaine_couvre_les_50_machines_une_seule_fois():
-    numeros = [n for etape in CHAINE for n in etape["ids"]]
-    assert sorted(numeros) == list(range(1, 51))
-
-
-def test_criticite_inversement_proportionnelle_a_la_redondance():
-    assert criticite("GDIZ_TEX_M_20") == 10.0  # 1 cardeuse sur 4
-    assert criticite("GDIZ_TEX_M_30") == 5.0  # 1 rameuse sur 8
-    assert criticite("GDIZ_TEX_M_23") == 1.7  # 1 métier à tisser sur 24
-    assert nom_machine("GDIZ_TEX_M_20") == "Cardeuse"
+def test_criticite_inversement_proportionnelle_a_la_redondance(conn):
+    machines = lire_machines(conn)
+    assert len(machines) == 50
+    assert machines["GDIZ_TEX_M_20"]["criticite"] == 10.0  # 1 cardeuse sur 4
+    assert machines["GDIZ_TEX_M_30"]["criticite"] == 5.0  # 1 rameuse sur 8
+    assert machines["GDIZ_TEX_M_23"]["criticite"] == 1.7  # 1 métier à tisser sur 24
+    assert machines["GDIZ_TEX_M_20"]["nom_machine"] == "Cardeuse"
 
 
 def test_cout_panne_croit_avec_la_duree_et_la_gamme():
-    assert cout_panne("M", 3) - cout_panne("M", 1) == pytest.approx(2 * cout_heure_arret("M"))
-    assert cout_panne("H", 2) > cout_panne("M", 2) > cout_panne("L", 2)
+    bas, moyen, haut = GAMMES["L"], GAMMES["M"], GAMMES["H"]
+    assert cout_panne(moyen, 3) - cout_panne(moyen, 1) == pytest.approx(2 * cout_heure_arret(moyen))
+    assert cout_panne(haut, 2) > cout_panne(moyen, 2) > cout_panne(bas, 2)
 
 
 def test_sante_et_statut():
