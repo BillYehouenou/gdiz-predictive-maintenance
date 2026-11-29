@@ -107,7 +107,7 @@ def _predire(releves: list[dict]) -> list[dict]:
 
 @app.get("/health")
 def sante():
-    return {"status": "healthy"}
+    return {"statut": "ok"}
 
 
 @router.post("/predict", response_model=ReponsePrediction)
@@ -172,7 +172,7 @@ def risque(id_machine: str, jours: int = Query(JOURS_PREDICTIONS, ge=1, le=JOURS
 def info_modele():
     """Version et seuil du @champion chargé en mémoire."""
     predicteur = _predicteur()
-    return {"model_name": predicteur.nom_modele, "model_version": predicteur.version, "seuil": predicteur.seuil}
+    return {"nom_modele": predicteur.nom_modele, "version_modele": predicteur.version, "seuil": predicteur.seuil}
 
 
 @router.post("/reload", response_model=InfoModele)
@@ -206,7 +206,8 @@ def page_machine_prioritaire():
 
 @app.get("/machines/{id_machine}", response_class=HTMLResponse, include_in_schema=False)
 def page_machine(request: Request, id_machine: str):
-    if not id_machine.startswith("GDIZ_TEX_M_"):
+    numero = metier.numero_machine(id_machine)
+    if numero is None:
         raise HTTPException(status_code=404, detail=f"Machine inconnue : {id_machine}")
-    contexte = {"titre": f"Machine M{id_machine[-2:]}", "page": "machine", "id_machine": id_machine}
+    contexte = {"titre": f"Machine M{numero}", "page": "machine", "id_machine": id_machine, "numero": numero}
     return gabarits.TemplateResponse(request, "machine.html", contexte)

@@ -92,3 +92,8 @@ def test_sante_et_statut():
 )
 def test_zone(risque, crit, attendu):
     assert zone(risque, 0.029, crit) == attendu
+
+
+def test_numero_machine():
+    assert metier.numero_machine("GDIZ_TEX_M_20") == "20"
+    assert metier.numero_machine("inconnue") is None

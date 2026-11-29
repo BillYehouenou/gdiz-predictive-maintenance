@@ -31,17 +31,16 @@ payload_normal = {
 def test_sante(client):
     r = client.get("/health")
     assert r.status_code == 200
-    assert r.json()["status"] == "healthy"
+    assert r.json()["statut"] == "ok"
 
 
 def test_predire_entree_valide(client):
     r = client.post("/api/v1/predict", json=payload_normal)
     assert r.status_code == 200
     data = r.json()
-    assert set(data.keys()) >= {"prediction", "probabilite_panne", "status"}
+    assert set(data.keys()) == {"prediction", "probabilite_panne"}
     assert data["prediction"] in [0, 1]
     assert 0.0 <= data["probabilite_panne"] <= 1.0
-    assert data["status"] == "success"
 
 
 @pytest.mark.parametrize("invalide", [{"temperature_ambiante": 25.0}, {**payload_normal, "niveau_activite": 1.5}])
@@ -66,7 +65,7 @@ def test_info_modele(client):
     r = client.get("/api/v1/info")
     assert r.status_code == 200
     data = r.json()
-    assert isinstance(data["model_version"], str)
+    assert isinstance(data["version_modele"], str)
     assert 0.0 <= data["seuil"] <= 1.0
 
 
@@ -74,7 +73,6 @@ def test_recharger_modele(client):
     r = client.post("/api/v1/reload")
     assert r.status_code == 200
     data = r.json()
-    assert data["status"] == "success"
     assert 0.0 <= data["seuil"] <= 1.0
 
 

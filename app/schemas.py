@@ -1,7 +1,7 @@
 """Schémas d'entrée et de sortie de l'API : ils documentent /docs et vérifient ce que l'API renvoie."""
 
 from datetime import date, datetime
-from typing import Literal, Optional, Union
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 class DonneesMachine(BaseModel):
     """Un relevé de capteurs et de compteurs GMAO ; avec id_machine, l'historique en base complète les features."""
 
-    id_machine: Optional[str] = Field(default=None, examples=["GDIZ_TEX_M_01"])
+    id_machine: str | None = Field(default=None, examples=["GDIZ_TEX_M_01"])
     temperature_ambiante: float = Field(description="°C", examples=[28.0])
     temperature_process: float = Field(description="°C", examples=[52.0])
     vitesse_rotation: float = Field(description="tr/min", examples=[1200.0])
@@ -31,19 +31,17 @@ class DonneesMachine(BaseModel):
 class ReponsePrediction(BaseModel):
     prediction: int = Field(description="1 si le risque dépasse le seuil d'alerte")
     probabilite_panne: float = Field(description="Probabilité de panne dans les 5 jours")
-    status: str = "success"
 
 
 class InfoModele(BaseModel):
-    model_name: str
-    model_version: str = Field(description="Version @champion chargée en mémoire")
+    nom_modele: str
+    version_modele: str = Field(description="Version @champion chargée en mémoire")
     seuil: float = Field(description="Seuil d'alerte enregistré avec ce modèle")
-    status: str = "success"
 
 
 class Indicateurs(BaseModel):
-    disponibilite: Optional[float] = Field(description="Part du temps ouvert sans panne (hors arrêts planifiés et délestages)")
-    mtbf_h: Optional[float] = Field(description="Heures de marche entre deux pannes")
+    disponibilite: float | None = Field(description="Part du temps ouvert sans panne (hors arrêts planifiés et délestages)")
+    mtbf_h: float | None = Field(description="Heures de marche entre deux pannes")
     cout: float = Field(description="Coût des pannes en FCFA, durée réelle des réparations comprise")
     heures_arret: float
     heures_marche: float
@@ -53,7 +51,7 @@ class Indicateurs(BaseModel):
 class Periode(BaseModel):
     code: str
     libelle: str
-    libelle_precedente: Optional[str]
+    libelle_precedente: str | None
 
 
 class PannesGammeCause(BaseModel):
@@ -70,7 +68,7 @@ class PointCout(BaseModel):
 class TableauParc(BaseModel):
     periode: Periode
     indicateurs: Indicateurs
-    indicateurs_precedents: Optional[Indicateurs]
+    indicateurs_precedents: Indicateurs | None
     pannes_par_gamme: list[PannesGammeCause]
     cout_serie: list[PointCout]
     cout_serie_precedente: list[PointCout]
@@ -84,8 +82,8 @@ class EtatMachine(BaseModel):
     statut: Literal["normal", "surveillance", "panne_predite", "en_panne"]
     risque: float = Field(description="Probabilité de panne à 5 jours")
     criticite: float = Field(description="Part de production perdue si la machine s'arrête, sur 10")
-    zone: Optional[Literal["surveiller", "planifier", "agir"]]
-    cause: Optional[str] = Field(description="Famille physique dominante, si en alerte")
+    zone: Literal["surveiller", "planifier", "agir"] | None
+    cause: str | None = Field(description="Famille physique dominante, si en alerte")
     sante: int
 
 
@@ -100,8 +98,8 @@ class Contribution(BaseModel):
     feature: str
     libelle: str
     unite: str
-    famille: Optional[str]
-    valeur: Optional[Union[float, str]]
+    famille: str | None
+    valeur: float | str | None
     contribution: float = Field(description="Contribution SHAP vers la panne (log-odds)")
 
 
@@ -114,7 +112,7 @@ class Capteur(BaseModel):
     capteur: str
     libelle: str
     unite: str
-    valeur: Optional[float]
+    valeur: float | None
     limite: float = Field(description="99e centile du parc (1er pour la tension) sur la période d'entraînement")
     sens: Literal["max", "min"] = Field(description="max : alerte au-dessus de la limite ; min : en dessous")
     hors_limite: bool
@@ -131,7 +129,7 @@ class FicheMachine(EtatMachine):
 
 class PointRisque(BaseModel):
     timestamp: datetime
-    risque: Optional[float] = Field(description="Vide quand la machine n'a pas tourné (arrêt, panne, délestage)")
+    risque: float | None = Field(description="Vide quand la machine n'a pas tourné (arrêt, panne, délestage)")
     arret: bool = Field(description="Arrêt planifié (week-end) sur tout le pas : l'état de la machine est figé")
     delestage: bool
     panne: bool

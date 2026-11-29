@@ -453,7 +453,7 @@ def table_machines() -> pd.DataFrame:
     etapes = {n: (etape, nom) for etape, (nom, numeros) in CHAINE.items() for n in numeros}
     lignes = []
     for i, id_machine in enumerate(IDS_MACHINES):
-        etape, nom = etapes[int(id_machine[-2:])]
+        etape, nom = etapes[i + 1]  # GDIZ_TEX_M_01 est la machine n° 1
         gamme = GAMMES_MACHINES[i % 3]
         lignes.append({"id_machine": id_machine, "nom_machine": nom, "etape": etape, "type_machine": gamme, **GAMMES[gamme]})
     return pd.DataFrame(lignes)

@@ -15,6 +15,7 @@ import pandas as pd
 from src.config import CHEMIN_DB, PAS, TABLE, TABLE_MACHINES, TABLE_PREDICTIONS
 from src.donnees import DATE_TEST
 
+PREFIXE_MACHINE = "GDIZ_TEX_M_"
 TAUX_TECHNICIEN, COUT_MATIERE = 3_250, 800  # FCFA par heure, par mètre de tissu
 # Valeur du modèle : une panne annoncée devient un arrêt planifié court, sans rebut ; une alerte coûte une inspection
 DUREE_INTERVENTION_PLANIFIEE_H, COUT_INSPECTION = 2.0, TAUX_TECHNICIEN  # une heure de technicien, machine en marche
@@ -28,6 +29,11 @@ CAPTEURS_FICHE = {  # colonne : libellé, unité, sens de l'alerte
     "concentration_poussiere": ("Poussière max", "µg/m³", "max"),
     "niveau_tension": ("Tension min", "V", "min"),
 }
+
+
+def numero_machine(id_machine: str) -> str | None:
+    """« 20 » pour GDIZ_TEX_M_20 ; None si l'identifiant n'est pas celui d'une machine du parc."""
+    return id_machine.removeprefix(PREFIXE_MACHINE) if id_machine.startswith(PREFIXE_MACHINE) else None
 
 
 def lire_machines(conn: duckdb.DuckDBPyConnection) -> dict[str, dict]:
@@ -214,7 +220,7 @@ def etat_parc(conn: duckdb.DuckDBPyConnection, seuil: float, id_machine: str | N
         machines.append(
             {
                 "id_machine": r.id_machine,
-                "numero": r.id_machine[-2:],
+                "numero": numero_machine(r.id_machine),
                 "nom": fiches[r.id_machine]["nom_machine"],
                 "gamme": r.gamme,
                 "statut": st,
