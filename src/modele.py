@@ -109,7 +109,7 @@ class ExplicateurCause:
                 "contribution": round(float(v), 3),
             }
             for f, v in top
-            if v > 0
+            if round(float(v), 3) > 0  # une contribution arrondie à 0 n'explique rien
         ]
 
 
