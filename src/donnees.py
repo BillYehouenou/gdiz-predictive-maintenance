@@ -1,8 +1,3 @@
-"""
-Données du modèle : chargement de la télémétrie, features glissantes (une seule fonction pour l'entraînement, le scoring
-et l'API), cible à 120 h et découpage train / validation / test.
-"""
-
 import logging
 import pathlib
 
@@ -15,7 +10,7 @@ from src.simulation import DATE_DEBUT
 
 logger = logging.getLogger(__name__)
 
-# Mesures brutes vues par le modèle (capteurs + compteurs GMAO) et features glissantes sur 24 h et 4 h
+# Mesures brutes vues par le modèle (capteurs + compteurs GMAO) et features glissantes sur 24h et 4h
 FEATURES_BRUTES = [
     "type_machine",
     "temperature_ambiante",
@@ -38,19 +33,17 @@ FEATURES_GLISSANTES = [
 ]
 FEATURES = FEATURES_BRUTES + ["ecart_thermique"] + FEATURES_GLISSANTES
 TYPES_MACHINE = ["L", "M", "H"]
-HISTORIQUE = pd.Timedelta("24h")  # plus longue fenêtre : historique à fournir pour prédire un point
+HISTORIQUE = pd.Timedelta("24h")
 LIGNES_HISTORIQUE = int(HISTORIQUE / PAS)
 
-MODES_PANNE_PREDICTIBLES = ("TWF", "HDF", "OSF")  # PWF et RNF n'ont pas de signe avant-coureur
+MODES_PANNE_PREDICTIBLES = ("TWF", "HDF", "OSF")
 HORIZON = pd.Timedelta("120h")
-# Découpage dérivé du début de la simulation : train sur 9 mois, validation sur le 4e trimestre, test sur la 2e année
+
 TRIMESTRES = [DATE_DEBUT + pd.DateOffset(months=3 * k) for k in range(5)]
 DATE_VALIDATION, DATE_TEST = TRIMESTRES[3], TRIMESTRES[4]
-# Fenêtres de validation pour comparer les modèles : chaque trimestre de la 1re année après le premier
 PLIS = list(zip(TRIMESTRES[1:4], TRIMESTRES[2:5]))
-# Une machine sur cinq n'est vue qu'au test : mesure la généralisation à une machine neuve
 MACHINES_RESERVEES = [f"GDIZ_TEX_M_{i:02d}" for i in range(5, 51, 5)]
-# Bornes physiques larges : une valeur hors bornes est signalée, jamais bloquante
+
 BORNES = {
     "temperature_process": (-50, 200),
     "temperature_ambiante": (-20, 60),
@@ -70,8 +63,7 @@ BORNES = {
 def calculer_features(df: pd.DataFrame) -> pd.DataFrame:
     """
     Ajoute les features glissantes, calculées sur les seuls relevés en marche : à l'arrêt, les capteurs tombent à zéro
-    et fausseraient les moyennes du lundi matin. Un relevé sans état (API) compte comme en marche. Retourne le
-    DataFrame trié par (id_machine, timestamp), index réinitialisé.
+    et fausseraient les moyennes du lundi matin. Un relevé sans état (API) compte comme en marche. 
     """
     df = df.sort_values(["id_machine", "timestamp"]).reset_index(drop=True)
     df["ecart_thermique"] = df["temperature_process"] - df["temperature_ambiante"]
@@ -105,7 +97,7 @@ def charger(
     chemin: pathlib.Path = CHEMIN_DB, fenetres: list[tuple[pd.Timestamp, pd.Timestamp]] | None = None
 ) -> pd.DataFrame:
     """
-    Télémétrie, features glissantes et cible calculées : tout l'historique, ou seulement les fenêtres ]début, fin]
+    Télémétrie, features glissantes et cible calculées : tout l'historique ou seulement les fenêtres ]début, fin]
     demandées, précédées chacune des 24 h dont leurs features ont besoin.
     """
     filtre = " OR ".join("(timestamp > ? AND timestamp <= ?)" for _ in fenetres or [])
@@ -148,10 +140,7 @@ def calculer_cible(
 
 
 def decouper_pli(df: pd.DataFrame, debut: pd.Timestamp, fin: pd.Timestamp) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """
-    Entraînement avant `debut`, validation sur [debut, fin[, machines réservées exclues.
-    Tampon d'un horizon avant chaque coupure : la cible de ces lignes dépend de pannes de la période suivante.
-    """
+    """Tampon d'un horizon avant chaque coupure : la cible de ces lignes dépend de pannes de la période suivante."""
     t, reservee = df["timestamp"], df["id_machine"].isin(MACHINES_RESERVEES)
     return df[(t < debut - HORIZON) & ~reservee], df[(t >= debut) & (t < fin - HORIZON) & ~reservee]
 

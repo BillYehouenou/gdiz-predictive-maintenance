@@ -1,11 +1,9 @@
 """
 Le modèle en service : le @champion du registre MLflow avec son seuil, la cause probable d'une alerte (valeurs SHAP
 calculées par LightGBM) et le scoring des relevés en marche des 60 derniers jours, écrit dans la table predictions.
-Usage : python -m src.modele
 """
 
 import logging
-
 import duckdb
 import mlflow
 import mlflow.sklearn

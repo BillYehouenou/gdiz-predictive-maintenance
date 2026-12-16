@@ -1,7 +1,7 @@
 """
 Suivi du modèle en service : python -m src.drift (make check-drift).
 - performance réelle des 60 derniers jours : les pannes passées, connues, face aux alertes qui les précédaient ;
-- dérive des capteurs : les 30 derniers jours face aux mêmes jours un an plus tôt (la météo est saisonnière).
+- dérive des capteurs : les 30 derniers jours face aux mêmes jours un an plus tôt.
 Une dérive est un signal à creuser, pas une alerte automatique.
 """
 
@@ -73,7 +73,7 @@ def main():
             f"SELECT id_machine, timestamp, probabilite_panne FROM {TABLE_PREDICTIONS}"
         ).fetchdf()
         machines = lire_machines(conn)
-    # Seules les deux périodes comparées sont chargées : les 60 derniers jours et les mêmes 30 jours un an plus tôt
+
     fin = derniere_date()
     il_y_a_un_an = fin - pd.DateOffset(years=1)
     fenetres = [(fin - pd.Timedelta(days=JOURS_PREDICTIONS), fin), (il_y_a_un_an - pd.Timedelta(days=30), il_y_a_un_an)]

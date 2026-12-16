@@ -1,8 +1,6 @@
 """
 Simulation de l'atelier sur 2 ans : la météo réelle devient des conditions intérieures, l'état caché de chaque machine
-(usure, encrassement, roulements) pilote des risques de panne concurrents (AI4I 2020), puis les capteurs se dégradent
-(dérives, valeurs figées, trous). Seuls les capteurs et les compteurs GMAO sont écrits dans DuckDB.
-Usage : python -m src.simulation
+(usure, encrassement, roulements) pilote des risques de panne concurrents (AI4I 2020), puis les capteurs se dégradent.
 """
 
 import hashlib
@@ -38,7 +36,7 @@ CHAINE = {
     ),
     "Finition": ("Rameuse", [8, 15, 26, 30, 33, 41, 46, 50]),
 }
-# Équipe de maintenance (noms fictifs) : spécialité et équipe de travail (matin 6-14 h, après-midi 14-22 h, nuit)
+# Équipe de maintenance : spécialité et équipe de travail (matin 6-14 h, après-midi 14-22 h, nuit)
 TECHNICIENS = [
     {"id_technicien": "TECH-01", "nom": "K. Ahouansou", "specialite": "Mécanique", "equipe": "matin"},
     {"id_technicien": "TECH-02", "nom": "A. Dossou", "specialite": "Mécanique", "equipe": "après-midi"},
@@ -47,15 +45,14 @@ TECHNICIENS = [
     {"id_technicien": "TECH-05", "nom": "M. Agossou", "specialite": "Électrique", "equipe": "après-midi"},
     {"id_technicien": "TECH-06", "nom": "F. Kpadonou", "specialite": "Polyvalent", "equipe": "nuit"},
 ]
-# Économie de chaque gamme (FCFA) : production par heure, marge par mètre, pièces par panne, tissu rebuté au crash
+# Économie de chaque gamme : production par heure, marge par mètre, pièces par panne, tissu rebuté au crash
 GAMMES = {
-    "L": {"capacite_m_h": 15, "marge_m": 400, "cout_pieces": 25_000, "rebut_m": 5},
-    "M": {"capacite_m_h": 20, "marge_m": 500, "cout_pieces": 50_000, "rebut_m": 8},
-    "H": {"capacite_m_h": 35, "marge_m": 650, "cout_pieces": 120_000, "rebut_m": 15},
+    "L": {"capacite_m_h": 12, "marge_m": 225, "cout_pieces": 15_000, "rebut_m": 5},
+    "M": {"capacite_m_h": 18, "marge_m": 315, "cout_pieces": 28_000, "rebut_m": 8},
+    "H": {"capacite_m_h": 30, "marge_m": 460, "cout_pieces": 75_000, "rebut_m": 12},
 }
 
-# Usure outil (%) : ~12 à 16 pannes par machine sur 2 ans
-INCREMENT_USURE_BASE, PLAGE_USURE_INITIALE = 0.011, (10, 70)
+INCREMENT_USURE_BASE, PLAGE_USURE_INITIALE = 0.011, (25, 70)
 # TWF : seuil de rupture propre à chaque machine dans [65, 99] %, risque en rampe juste avant
 SEUIL_MIN_USURE, PLAGE_SEUIL_USURE, BETA_A_SEUIL_USURE, BETA_B_SEUIL_USURE = 65.0, 34.0, 4.0, 2.0
 BANDE_RAMPE_USURE, EXPOSANT_RAMPE_USURE, COEFF_RISQUE_USURE = 12.0, 3.0, 0.08
@@ -72,8 +69,8 @@ PROBABILITE_CHOC_COUPURE = 0.04  # PWF : choc au retour du courant
 RISQUE_ALEATOIRE = 0.000018  # RNF : risque résiduel sans précurseur
 
 # Chaleur et encrassement
-FACTEUR_CHALEUR_USURE, FACTEUR_CHALEUR_ENCRASSEMENT = 3.0, 1.8  # °C à 100 %
-TAUX_ENCRASSEMENT, RESIDU_ENCRASSEMENT = 0.06, 10.0  # % par pas à 100 µg/m³, reste après nettoyage
+FACTEUR_CHALEUR_USURE, FACTEUR_CHALEUR_ENCRASSEMENT = 3.0, 1.8
+TAUX_ENCRASSEMENT, RESIDU_ENCRASSEMENT = 0.06, 10.0 
 LISSAGE_TEMPERATURE, FACTEUR_TEMPERATURE_FROTTEMENT = 0.55, 25.0
 
 # Maintenance préventive : visite aléatoire, plus probable sur une machine usée
@@ -100,17 +97,17 @@ PARAMETRES_GAMME = {
     "L": dict(
         multiplicateur_usure=1.3,
         decalage_temperature_cible=3.0,
-        bruit_vibration=0.25,
-        sensibilite_poussiere=1.5,
+        bruit_vibration=0.35,
+        sensibilite_poussiere=1.7,
         sensibilite_tension=0.5,
         malus_redemarrage_coupure=0.8,
         sensibilite_panne_coupure=1.0,
     ),
     "M": dict(
-        multiplicateur_usure=1.0,
+        multiplicateur_usure=1.05,
         decalage_temperature_cible=0.0,
         bruit_vibration=0.15,
-        sensibilite_poussiere=1.0,
+        sensibilite_poussiere=1.1,
         sensibilite_tension=1.0,
         malus_redemarrage_coupure=0.4,
         sensibilite_panne_coupure=0.8,
@@ -119,7 +116,7 @@ PARAMETRES_GAMME = {
         multiplicateur_usure=0.7,
         decalage_temperature_cible=-2.0,
         bruit_vibration=0.08,
-        sensibilite_poussiere=0.4,
+        sensibilite_poussiere=0.8,
         sensibilite_tension=2.0,
         malus_redemarrage_coupure=0.2,
         sensibilite_panne_coupure=0.2,
@@ -128,9 +125,9 @@ PARAMETRES_GAMME = {
 
 # --- Météo ---------------------------------------------------------------------------------------------------------
 
-# Météo horaire réelle de la GDIZ (6,62° N, 2,23° E), heure locale, 2024-2025 : température, humidité et pluie ERA5,
-# poussière désertique CAMS. Téléchargée une fois depuis Open-Meteo (CC BY 4.0) et versionnée : tout tourne hors ligne.
-FICHIER_METEO = pathlib.Path(__file__).with_name("meteo_2024_2025.csv")
+# Météo horaire réelle de la GDIZ (6,62° N, 2,23° E), heure locale, 2024-2025 : température, humidité et pluie ERA5. 
+# Téléchargée une fois depuis Open-Meteo (CC BY 4.0) et versionnée : tout tourne hors ligne.
+FICHIER_METEO = pathlib.Path(__file__).resolve().parents[1] / "data" / "raw" / "meteo_2024_2025.csv"
 
 
 def lire_meteo() -> pd.DataFrame:

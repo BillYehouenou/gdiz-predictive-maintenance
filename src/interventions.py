@@ -1,13 +1,11 @@
 """
-Ordres de travail, version minimale : créés depuis la fiche machine sur un arrêt du week-end, puis clôturés avec ce que
+Ordres de travail : créés depuis la fiche machine sur un arrêt du week-end, puis clôturés avec ce que
 le technicien a trouvé. Le résultat de clôture est l'étiquette réelle de l'alerte (vraie panne évitée, dégradation ou
 fausse alerte) : elle est enregistrée pour un futur réentraînement, mais pas encore utilisée par le modèle.
-Base DuckDB à part : l'API y écrit, alors que la base de télémétrie reste en lecture seule pour elle.
 """
 
 from datetime import timedelta
 from typing import Literal, get_args
-
 import duckdb
 import pandas as pd
 

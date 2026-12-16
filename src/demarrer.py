@@ -1,8 +1,4 @@
-"""
-Lance tout le projet et ouvre le tableau de bord : python -m src.demarrer (make demo). Données, entraînement et scoring
-seulement s'ils manquent, puis l'API. Ctrl+C arrête tout.
-Avec --preparer : seulement les données, l'entraînement et le scoring manquants (démarrage du conteneur Docker).
-"""
+"""Mise en route du projet complet et lancement du tableau de bord"""
 
 import subprocess
 import sys

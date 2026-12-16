@@ -2,9 +2,7 @@
 
 from datetime import date, datetime
 from typing import Literal
-
 from pydantic import BaseModel, Field
-
 from src.interventions import Resultat
 
 Cause = Literal["TWF", "HDF", "OSF", "PWF", "RNF"]
@@ -46,11 +44,9 @@ class InfoModele(BaseModel):
 
 
 class Indicateurs(BaseModel):
-    disponibilite: float | None = Field(
-        description="Part du temps ouvert sans panne (hors arrêts planifiés et délestages)"
-    )
-    mtbf_h: float | None = Field(description="Heures de marche entre deux pannes")
-    cout: float = Field(description="Coût des pannes en FCFA, durée réelle des réparations comprise")
+    disponibilite: float | None = Field(description="Part du temps ouvert sans panne")
+    mtbf_h: float | None = Field(description="Temps moyen écoulé entre deux pannes")
+    cout: float = Field(description="Coût des pannes en FCFA")
     heures_arret: float
     heures_marche: float
     heures_entretien: float = Field(description="Entretiens préventifs : arrêts planifiés, hors week-ends")
@@ -90,7 +86,7 @@ class EtatMachine(BaseModel):
     gamme: str
     statut: Literal["normal", "surveillance", "panne_predite", "en_panne"]
     risque: float = Field(description="Probabilité de panne à 5 jours")
-    criticite: float = Field(description="Part de production perdue si la machine s'arrête, sur 10")
+    criticite: float = Field(description="Part de production perdue si la machine s'arrête")
     etape: str = Field(description="Préparation, filature, tissage ou finition")
     cause: str | None = Field(description="Famille physique dominante, si en alerte")
     sante: int
@@ -122,7 +118,7 @@ class Capteur(BaseModel):
     libelle: str
     unite: str
     valeur: float | None
-    limite: float = Field(description="99e centile du parc (1er pour la tension) sur la période d'entraînement")
+    limite: float = Field(description="99e centile du parc sur la période d'entraînement")
     sens: Literal["max", "min"] = Field(description="max : alerte au-dessus de la limite ; min : en dessous")
     hors_limite: bool
 
@@ -185,6 +181,4 @@ class OrdreTravail(BaseModel):
     cause_reelle: Cause | None
     duree_h: float | None
     commentaire: str | None
-    production_preservee: float | None = Field(
-        description="Panne évitée : capacité × marge × arrêt moyen des pannes de ce type de machine (FCFA)"
-    )
+    production_preservee: float | None 

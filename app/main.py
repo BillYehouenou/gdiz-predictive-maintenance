@@ -56,7 +56,7 @@ router = APIRouter(prefix="/api/v1")
 
 
 class FichiersStatiques(StaticFiles):
-    """Le navigateur revalide chaque fichier (ETag) : jamais d'anciens scripts mêlés à une mise à jour."""
+    """Le navigateur revalide chaque fichier (ETag)."""
 
     def file_response(self, *args, **kwargs):
         reponse = super().file_response(*args, **kwargs)
@@ -181,7 +181,7 @@ def info_modele():
 
 @router.post("/reload", response_model=InfoModele)
 def recharger():
-    """Recharge le @champion sans redémarrer, après `make train score`."""
+    """Recharge le @champion sans redémarrer."""
     try:
         _charger_modele()
     except Exception:
@@ -191,7 +191,7 @@ def recharger():
 
 
 def _ordres(conn: duckdb.DuckDBPyConnection, ordres: list[dict]) -> list[dict]:
-    """Ordres de travail avec la machine, le technicien et, pour une panne évitée, la production préservée."""
+    """Ordres de travail avec la machine, le technicien et pour une panne évitée, la production préservée."""
     machines, techniciens, arret_moyen = metier.lire_machines(conn), metier.lire_techniciens(conn), None
     resultats = []
     for o in ordres:

@@ -13,7 +13,10 @@ __pycache__/
 .ipynb_checkpoints/
 
 # Généré : données (make generate-data), registre MLflow et ses artefacts (make train)
-data/
+data/*
+!data/raw/
+data/raw/*
+!data/raw/meteo_2024_2025.csv
 
 # Fichiers système
 .DS_Store

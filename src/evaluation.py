@@ -1,9 +1,3 @@
-"""
-Mesures qui comptent pour l'atelier : part des pannes annoncées dans l'horizon (et avec au moins 4 h de préavis),
-fausses alertes par machine-jour comptées en épisodes (une alerte continue = une intervention), précision des alertes
-et bilan en FCFA. Une machine qui ne tourne pas ne déclenche jamais d'alerte.
-"""
-
 import numpy as np
 import pandas as pd
 
@@ -26,7 +20,7 @@ def _ratio(a: float, b: float) -> float:
 def _episodes_alerte(
     alertes: np.ndarray, pas_max_episode: int | None = PAS_MAX_EPISODE_DEFAUT
 ) -> list[tuple[int, int]]:
-    """(début, fin) des suites consécutives d'alertes, redécoupées au-delà de pas_max_episode (None : jamais)."""
+    """(début, fin) des suites consécutives d'alertes, redécoupées au-delà de pas_max_episode."""
     if alertes.sum() == 0:
         return []
     diff = np.diff(np.concatenate([[0], alertes.astype(int), [0]]))
