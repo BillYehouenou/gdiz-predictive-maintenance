@@ -4,18 +4,10 @@ const conteneur = document.getElementById("fiche");
 const idMachine = conteneur.dataset.machine;
 const choix = document.getElementById("choix-machine");
 
-// Ce que la cause veut dire pour l'atelier, en une action
-const ACTIONS = {
-  "Usure et entretien": "Prévoir le changement d'outil avant la rupture",
-  Surchauffe: "Nettoyer la machine et vérifier le refroidissement",
-  "Surcharge mécanique": "Contrôler roulements, alignement et graissage",
-  "Environnement / réseau": "Protéger la machine de la poussière et des variations de tension",
-};
-// Photos d'illustration (Unsplash, web/static/machines/CREDITS.md) : une par type de machine de la chaîne
+// Photos d'illustration : une par type de machine de la chaîne
 const PHOTOS = { Cardeuse: "cardeuse.jpg", "Continu à filer": "continu-a-filer.jpg", "Métier à tisser": "metier-a-tisser.jpg", Rameuse: "rameuse.jpg" };
-const ZONES_ISO = { A: "machine comme neuve", B: "fonctionnement normal", C: "à corriger à la prochaine occasion", D: "dommages possibles" };
+const ZONES_ISO = { A: "Neuve", B: "Normale", C: "À corriger", D: "Urgente" };
 const icone = (chemin, taille = 14) => `<svg aria-hidden="true" width="${taille}" height="${taille}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${chemin}</svg>`;
-const CLE = '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>';
 const CALENDRIER = '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>';
 
 // Libellé de santé aligné sur le statut affiché partout ailleurs (plan, badge) : une seule lecture de l'état
@@ -38,14 +30,18 @@ function anneau(sante, couleur, fond) {
 
 function carteSante(f) {
   const s = SANTES[f.statut];
+  const descr = {
+    en_panne: "Machine arrêtée — intervention en cours.",
+    panne_predite: "Alerte déclenchée avec un risque élevé à 5 jours.",
+    surveillance: "Signal détecté — à surveiller de près.",
+    normal: "Aucun signal anormal détecté.",
+  }[f.statut];
   return `<section class="carte sante">${anneau(f.sante, s.couleur, s.fond)}
     <div>
       <h2 class="discret">Santé</h2>
       <p class="grand" style="color: ${s.encre}">${s.libelle}</p>
       <hr>
-      <p class="discret">Risque de panne à 5 jours</p>
-      <p class="moyen">${pourcent(f.risque)}</p>
-      <p class="discret">Seuil d'alerte ${pourcent(f.seuil)}</p>
+      <p class="discret">${esc(descr)}</p>
     </div>
   </section>`;
 }
@@ -69,7 +65,6 @@ function carteCause(f) {
       <div><span class="etiquette">ML</span><div><b>${esc(ml ?? "Sous le seuil d'alerte")}</b>
         <p>${signaux.length ? esc(signaux.join(", ")) : `risque ${pourcent(f.risque)} pour un seuil de ${pourcent(f.seuil)}`}</p></div></div>
     </div>
-    <p class="action">${icone(CLE)}<b>${esc(ACTIONS[cause] ?? "Inspecter la machine")}</b></p>
   </section>`;
 }
 
@@ -197,9 +192,8 @@ async function charger() {
     const [fiche, etat, creneaux, ordres] = await Promise.all([
       lire(`/machines/${idMachine}`), lire("/etat"), lire(`/machines/${idMachine}/creneaux`), lire(`/interventions?id_machine=${idMachine}`),
     ]);
-    const ordre = { panne_predite: 0, en_panne: 1, surveillance: 2, normal: 3 };
     choix.innerHTML = [...etat.machines]
-      .sort((a, b) => ordre[a.statut] - ordre[b.statut] || b.risque - a.risque || a.numero.localeCompare(b.numero))
+      .sort((a, b) => a.numero.localeCompare(b.numero, undefined, { numeric: true }))
       .map((m) => `<option value="${esc(m.id_machine)}" ${m.id_machine === idMachine ? "selected" : ""}>M${esc(m.numero)}</option>`)
       .join("");
     afficher({ ...fiche, fin_donnees: etat.fin_donnees }, creneaux, ordres);

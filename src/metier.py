@@ -1,7 +1,6 @@
 """
-Le métier : coûts et règles du superviseur (hypothèses de projet, lisibles et testées), puis les calculs servis au
-tableau de bord depuis DuckDB : indicateurs par période, pannes, état du parc, fiche machine. La description de l'usine
-(étape, gamme et économie de chaque machine) vient de la table machines, écrite par la simulation.
+Coûts et règles de fonctionnement de l'usine, puis les calculs servis au tableau de bord depuis DuckDB : 
+indicateurs par période, pannes, état du parc, fiche machine. 
 """
 
 from collections import Counter
@@ -98,7 +97,7 @@ def duree_facturee_h(duree_reparation_h: float) -> float:
 
 
 def cout_panne(machine: dict, duree_h: float) -> float:
-    """pièces + (production perdue + technicien) × durée réelle d'arrêt + tissu rebuté."""
+    """pièces + (production perdue + technicien) x durée réelle d'arrêt + tissu rebuté."""
     return machine["cout_pieces"] + cout_heure_arret(machine) * duree_h + machine["rebut_m"] * COUT_MATIERE
 
 
@@ -155,7 +154,7 @@ def fin_donnees(conn: duckdb.DuckDBPyConnection) -> pd.Timestamp:
 def libelles_periodes(fin: pd.Timestamp) -> dict[str, str]:
     """Libellé court de chaque période pour le sélecteur, daté par l'année des dernières données."""
     a = fin.year
-    return {"30j": "30 j", "t4": f"T4 {a}", "s2": f"S2 {a}", "annee": str(a), "tout": f"{a - 1}-{a}"}
+    return {"30j": "30 j", "t4": f"T4 {a}", "s2": f"S2 {a}", "annee": str(a)}
 
 
 def bornes_periode(code: str, fin: pd.Timestamp, debut_donnees: pd.Timestamp | None = None) -> dict:
@@ -166,7 +165,7 @@ def bornes_periode(code: str, fin: pd.Timestamp, debut_donnees: pd.Timestamp | N
         return {"debut": debut, "fin": fin_excl, "libelle": f"{a - 1}-{a}", "precedente": None}
     debut_30j = fin_excl - timedelta(days=30)
     periodes = {  # début, début de la précédente, libellés
-        "30j": (debut_30j, debut_30j - timedelta(days=30), "30 derniers jours", "30 jours précédents"),
+        "30j": (debut_30j, debut_30j - timedelta(days=30), "30 der. jours", "30 j. préc."),
         "t4": (pd.Timestamp(a, 10, 1), pd.Timestamp(a, 7, 1), f"T4 {a}", f"T3 {a}"),
         "s2": (pd.Timestamp(a, 7, 1), pd.Timestamp(a, 1, 1), f"S2 {a}", f"S1 {a}"),
         "annee": (pd.Timestamp(a, 1, 1), pd.Timestamp(a - 1, 1, 1), str(a), str(a - 1)),

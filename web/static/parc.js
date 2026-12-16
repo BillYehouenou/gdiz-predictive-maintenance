@@ -73,15 +73,12 @@ function afficherIndicateurs(t) {
   const cartes = KPIS.map((k) =>
     carteKpi(k.cle, k.libelle, nombre(k.valeur(a), k.dec), k.unite, delta(k, a, p, t.periode.libelle_precedente), explication(k.explication(a))),
   );
-  // Pannes évitées : ordres clôturés « défaut confirmé », valorisés comme une panne de durée typique remplacée par l'intervention
-  const evitees = ordres.filter((o) => o.resultat === "defaut_confirme");
-  const gain = evitees.reduce((s, o) => s + o.production_preservee, 0);
-  cartes.push(carteKpi("evitees", "Pannes évitées", nombre(evitees.length), `≈ ${montant(gain)} FCFA`,
-    '<p class="delta">à la clôture des ordres de travail</p>',
-    explication({ titre: "Pannes évitées grâce aux alertes", formule: ["Ordres clôturés", "« Défaut confirmé »"],
-      lignes: [["Ordres de travail clôturés", nombre(ordres.filter((o) => o.statut === "cloture").length)], ["Défaut confirmé par le technicien", nombre(evitees.length)]],
-      total: ["Production préservée", `${montant(gain)} FCFA`],
-      note: "Chaque panne évitée vaut la production de la machine pendant l'arrêt moyen d'une panne de ce type (gamme L, M ou H) : capacité × marge × durée moyenne de réparation. Le compte rendu sert d'étiquette au modèle." })));
+  cartes.push(carteKpi("pannes", "Pannes", nombre(a.pannes), "",
+    delta({ cle: "pannes", libelle: "Pannes", unite: "", dec: 0, plusEstMieux: false, valeur: (x) => x.pannes, ecart: (e) => `${nombre(e)} panne${e > 1 ? "s" : ""}` }, a, p, t.periode.libelle_precedente),
+    explication({ titre: "Pannes subies sur la période", formule: ["Arrêts non planifiés", "toutes machines"],
+      lignes: [["Heures de réparation", `${nombre(a.heures_arret)} h`], ["Coût total des pannes", `${montant(a.cout)} FCFA`]],
+      total: ["Pannes", nombre(a.pannes)],
+      note: "Un arrêt non planifié. Chaque heure perdue ici se retrouve dans le MTTR et le coût des pannes." })));
   $("kpis").innerHTML = cartes.join("");
 }
 
@@ -130,9 +127,9 @@ function afficherCout(t) {
   let variation = "";
   if (totalPrec) {
     const e = (total - totalPrec) / totalPrec;
-    variation = `<p class="delta ${e <= 0 ? "bon" : "mauvais"}">${e <= 0 ? "▼ −" : "▲ +"}${nombre(Math.abs(e) * 100)} % vs ${esc(t.periode.libelle_precedente)} (≈ ${millions(totalPrec)})</p>`;
+    variation = `<p class="delta ${e <= 0 ? "bon" : "mauvais"}">${e <= 0 ? "▼ −" : "▲ +"}${nombre(Math.abs(e) * 100)} % vs ${esc(t.periode.libelle_precedente)}</p>`;
   }
-  $("cout-total").innerHTML = `<p class="cout-total"><b>${millions(total)}</b> FCFA · ${esc(t.periode.libelle)}</p>${variation}`;
+  $("cout-total").innerHTML = `<p class="cout-total"><b>${millions(total)}</b> FCFA</p>${variation}`;
   $("cout-legende").innerHTML = `<li><span class="temoin" style="background: var(--texte)"></span>${esc(t.periode.libelle)}</li>` +
     (prec.length ? `<li><span class="temoin" style="background: var(--gris-clair)"></span>${esc(t.periode.libelle_precedente)}</li>` : "");
   if (!serie.length) { $("cout").innerHTML = '<p class="vide">Aucune panne sur la période.</p>'; return; }
@@ -173,7 +170,7 @@ function afficherSemaine(fin, machines) {
   const bandeau = jours.map((j, k) => {
     const o = semaine.find((x) => memeJour(x.creneau, j));
     const classes = [j.getTime() === aujourdhui.getTime() ? "aujourdhui" : "", k >= 5 ? "week-end" : ""].join(" ");
-    return `<div class="jour ${classes}"><span>${"LMMJVSD"[k]}</span><b>${j.getDate()}</b><i class="${o ? `point-${o.statut}` : ""}"></i></div>`;
+    return `<div class="jour ${classes}"><div class="pill-jour"><span>${"LMMJVSD"[k]}</span><b>${j.getDate()}</b></div><i class="${o ? `point-${o.statut}` : ""}"></i></div>`;
   });
   const lignes = semaine.map((o) => `<li class="${o.statut === "cloture" ? "faite" : ""}">
     <div class="quand"><b>${esc(jourCourt(o.creneau))}</b><span>${esc(heure(o.creneau))}</span></div>
@@ -189,7 +186,7 @@ function afficherSemaine(fin, machines) {
 let enAlerte = null, dateDonnees = "";
 const majSousTitre = () => {
   const attention = enAlerte == null ? "" : enAlerte ? `${enAlerte} machine${enAlerte > 1 ? "s demandent" : " demande"} votre attention` : "Aucune machine en alerte";
-  $("sous-titre").textContent = [attention, dateDonnees && `données au ${dateDonnees}`].filter(Boolean).join(" · ");
+  $("sous-titre").textContent = attention;
 };
 
 async function chargerPeriode(code) {
