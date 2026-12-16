@@ -1,6 +1,6 @@
 """
-Coûts et règles de fonctionnement de l'usine, puis les calculs servis au tableau de bord depuis DuckDB : 
-indicateurs par période, pannes, état du parc, fiche machine. 
+Coûts et règles de fonctionnement de l'usine, puis les calculs servis au tableau de bord depuis DuckDB :
+indicateurs par période, pannes, état du parc, fiche machine.
 """
 
 from collections import Counter

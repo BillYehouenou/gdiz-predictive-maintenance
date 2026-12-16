@@ -63,7 +63,7 @@ BORNES = {
 def calculer_features(df: pd.DataFrame) -> pd.DataFrame:
     """
     Ajoute les features glissantes, calculées sur les seuls relevés en marche : à l'arrêt, les capteurs tombent à zéro
-    et fausseraient les moyennes du lundi matin. Un relevé sans état (API) compte comme en marche. 
+    et fausseraient les moyennes du lundi matin. Un relevé sans état (API) compte comme en marche.
     """
     df = df.sort_values(["id_machine", "timestamp"]).reset_index(drop=True)
     df["ecart_thermique"] = df["temperature_process"] - df["temperature_ambiante"]

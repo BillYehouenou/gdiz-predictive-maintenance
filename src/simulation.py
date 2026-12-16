@@ -70,7 +70,7 @@ RISQUE_ALEATOIRE = 0.000018  # RNF : risque résiduel sans précurseur
 
 # Chaleur et encrassement
 FACTEUR_CHALEUR_USURE, FACTEUR_CHALEUR_ENCRASSEMENT = 3.0, 1.8
-TAUX_ENCRASSEMENT, RESIDU_ENCRASSEMENT = 0.06, 10.0 
+TAUX_ENCRASSEMENT, RESIDU_ENCRASSEMENT = 0.06, 10.0
 LISSAGE_TEMPERATURE, FACTEUR_TEMPERATURE_FROTTEMENT = 0.55, 25.0
 
 # Maintenance préventive : visite aléatoire, plus probable sur une machine usée
@@ -125,7 +125,7 @@ PARAMETRES_GAMME = {
 
 # --- Météo ---------------------------------------------------------------------------------------------------------
 
-# Météo horaire réelle de la GDIZ (6,62° N, 2,23° E), heure locale, 2024-2025 : température, humidité et pluie ERA5. 
+# Météo horaire réelle de la GDIZ (6,62° N, 2,23° E), heure locale, 2024-2025 : température, humidité et pluie ERA5.
 # Téléchargée une fois depuis Open-Meteo (CC BY 4.0) et versionnée : tout tourne hors ligne.
 FICHIER_METEO = pathlib.Path(__file__).resolve().parents[1] / "data" / "raw" / "meteo_2024_2025.csv"
 

@@ -4,6 +4,7 @@ calculées par LightGBM) et le scoring des relevés en marche des 60 derniers jo
 """
 
 import logging
+
 import duckdb
 import mlflow
 import mlflow.sklearn

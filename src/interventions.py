@@ -6,6 +6,7 @@ fausse alerte) : elle est enregistrée pour un futur réentraînement, mais pas 
 
 from datetime import timedelta
 from typing import Literal, get_args
+
 import duckdb
 import pandas as pd
 

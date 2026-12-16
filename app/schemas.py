@@ -2,7 +2,9 @@
 
 from datetime import date, datetime
 from typing import Literal
+
 from pydantic import BaseModel, Field
+
 from src.interventions import Resultat
 
 Cause = Literal["TWF", "HDF", "OSF", "PWF", "RNF"]
@@ -181,4 +183,4 @@ class OrdreTravail(BaseModel):
     cause_reelle: Cause | None
     duree_h: float | None
     commentaire: str | None
-    production_preservee: float | None 
+    production_preservee: float | None
